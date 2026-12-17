@@ -25,6 +25,14 @@ public interface IVoiceNoteService
         Guid id,
         CancellationToken cancellationToken = default);
 
+    /// <summary>يرجع ملخص الملاحظات الصوتية (المبيعات، المشتريات، الصافي، العدد) حسب الفترة</summary>
+    Task<VoiceNoteSummaryResponseDto> GetSummaryAsync(
+        Guid ownerUserId,
+        string? period,
+        DateTime? from,
+        DateTime? to,
+        CancellationToken cancellationToken = default);
+
     /// <summary>يحذف ملاحظة صوتية (soft delete)</summary>
     Task DeleteAsync(
         Guid ownerUserId,

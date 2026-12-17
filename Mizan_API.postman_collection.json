@@ -2737,6 +2737,60 @@
               "body": "{\n  \"success\": true,\n  \"message\": \"تم حذف الملاحظة الصوتية بنجاح\",\n  \"data\": null\n}"
             }
           ]
+        },
+        {
+          "name": "8.5 — ملخص الملاحظات الصوتية (Voice Notes Summary)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/voice-notes/summary?period=this_month",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "voice-notes",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "period",
+                  "value": "this_month",
+                  "description": "today | yesterday | this_week | last_week | this_month | last_month | custom"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-11-01",
+                  "disabled": true,
+                  "description": "في حالة period=custom (تاريخ البداية YYYY-MM-DD)"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-11-30",
+                  "disabled": true,
+                  "description": "في حالة period=custom (تاريخ النهاية YYYY-MM-DD)"
+                }
+              ]
+            },
+            "description": "### 📌 ما وظيفة هذه الـ Endpoint؟\nاسترجاع ملخص الملاحظات الصوتية (إجمالي المبيعات، المشتريات، الصافي، عدد العمليات والفترة).\n\nيدعم أيضاً المسار البديل: GET /api/voice-recordings/summary."
+          },
+          "response": []
         }
       ]
     },
@@ -3446,6 +3500,977 @@
                 }
               ],
               "body": "{\n  \"success\": true,\n  \"message\": \"تم إلغاء تسجيل الجهاز بنجاح\",\n  \"data\": null\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🤖 11. المساعد الذكي — يا ميزان (Assistant — Ya Mizan)",
+      "description": "إدارة واستخدام المساعد الذكي \"يا ميزان\". يحتوي على الـ 5 Endpoints الأساسية للـ API، بالإضافة لمجلد فرعي يضم سيناريوهات وأمثلة جاهزة للاستعلام والمحادثة.",
+      "item": [
+        {
+          "name": "11.1 — فتح جلسة جديدة للمساعد (Start New Session)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    pm.test(\"تم فتح الجلسة بنجاح\", function() {",
+                  "        pm.expect(json.success).to.be.true;",
+                  "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                  "        pm.expect(json.data.expiresAt).to.be.a(\"string\");",
+                  "    });",
+                  "    pm.environment.set(\"assistant_session_id\", json.data.sessionId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/assistant/sessions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "assistant",
+                "sessions"
+              ]
+            },
+            "description": "فتح جلسة جديدة للمساعد الذكي للحصول على `sessionId` (صلاحيتها 15 دقيقة خمول).\n\nEndpoint: `POST /api/assistant/sessions`"
+          }
+        },
+        {
+          "name": "11.2 — إرسال أمر أو رسالة للمساعد (Process Command)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    pm.test(\"استجابة المساعد ناجحة\", function() {",
+                  "        pm.expect(json.success).to.be.true;",
+                  "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                  "        pm.expect(json.data.message).to.be.a(\"string\");",
+                  "    });",
+                  "    if (json.data && json.data.pendingAction && json.data.pendingAction.actionId) {",
+                  "        pm.environment.set(\"assistant_action_id\", json.data.pendingAction.actionId);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"مبيعات النهارده كام؟\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/assistant/command",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "assistant",
+                "command"
+              ]
+            },
+            "description": "الـ Endpoint الجوكر المسؤول عن استقبال أي نص أو سؤال أو أمر من المستخدم ومعالجته بالذكاء الاصطناعي.\n\nEndpoint: `POST /api/assistant/command`"
+          }
+        },
+        {
+          "name": "11.3 — تأكيد عملية معلّقة مباشرة (Confirm Action)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    pm.test(\"تم تأكيد وتنفيذ العملية بنجاح\", function() {",
+                  "        pm.expect(json.success).to.be.true;",
+                  "        pm.expect(json.data.type).to.eql(\"success\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/assistant/sessions/{{assistant_session_id}}/actions/{{assistant_action_id}}/confirm",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "assistant",
+                "sessions",
+                "{{assistant_session_id}}",
+                "actions",
+                "{{assistant_action_id}}",
+                "confirm"
+              ]
+            },
+            "description": "تأكيد عملية مالية معلّقة (بيع/شراء/تحصيل/سداد) مباشرة عبر الـ Action ID (عند ضغط المستخدم على زر \"تأكيد\" في الواجهة).\n\nEndpoint: `POST /api/assistant/sessions/{sessionId}/actions/{actionId}/confirm`"
+          }
+        },
+        {
+          "name": "11.4 — إلغاء عملية معلّقة مباشرة (Cancel Action)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    pm.test(\"تم إلغاء العملية المعلّقة بنجاح\", function() {",
+                  "        pm.expect(json.success).to.be.true;",
+                  "        pm.expect(json.data.type).to.eql(\"cancelled\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/assistant/sessions/{{assistant_session_id}}/actions/{{assistant_action_id}}/cancel",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "assistant",
+                "sessions",
+                "{{assistant_session_id}}",
+                "actions",
+                "{{assistant_action_id}}",
+                "cancel"
+              ]
+            },
+            "description": "إلغاء عملية معلقة مباشرة بالـ Action ID عند ضغط زر \"إلغاء\" في الواجهة.\n\nEndpoint: `POST /api/assistant/sessions/{sessionId}/actions/{actionId}/cancel`"
+          }
+        },
+        {
+          "name": "11.5 — إنهاء الجلسة ومسح السياق (End Session)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    pm.test(\"تم إنهاء الجلسة بنجاح\", function() {",
+                  "        pm.expect(json.success).to.be.true;",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/assistant/sessions/{{assistant_session_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "assistant",
+                "sessions",
+                "{{assistant_session_id}}"
+              ]
+            },
+            "description": "إنهاء الجلسة ومسح السياق والمحادثات السابقة من الذاكرة.\n\nEndpoint: `DELETE /api/assistant/sessions/{sessionId}`"
+          }
+        },
+        {
+          "name": "📁 سيناريوهات وأمثلة على الأوامر (Command Examples & Scenarios)",
+          "item": [
+            {
+              "name": "11.2.1 — استعلام مبيعات اليوم (Sales Today)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "    var json = pm.response.json();",
+                      "    pm.test(\"استجابة المساعد ناجحة\", function() {",
+                      "        pm.expect(json.success).to.be.true;",
+                      "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                      "        pm.expect(json.data.message).to.be.a(\"string\");",
+                      "    });",
+                      "    if (json.data && json.data.pendingAction && json.data.pendingAction.actionId) {",
+                      "        pm.environment.set(\"assistant_action_id\", json.data.pendingAction.actionId);",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"مبيعات النهارده كام؟\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/command",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "command"
+                  ]
+                },
+                "description": "استعلام عن مبيعات اليوم بالعامية المصرية."
+              }
+            },
+            {
+              "name": "11.2.2 — استعلام مشتريات الشهر الحالي (Purchases This Month)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "    var json = pm.response.json();",
+                      "    pm.test(\"استجابة المساعد ناجحة\", function() {",
+                      "        pm.expect(json.success).to.be.true;",
+                      "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                      "        pm.expect(json.data.message).to.be.a(\"string\");",
+                      "    });",
+                      "    if (json.data && json.data.pendingAction && json.data.pendingAction.actionId) {",
+                      "        pm.environment.set(\"assistant_action_id\", json.data.pendingAction.actionId);",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"اشتريت بكام الشهر ده؟\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/command",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "command"
+                  ]
+                },
+                "description": "استعلام عن إجمالي المشتريات خلال الشهر الحالي."
+              }
+            },
+            {
+              "name": "11.2.3 — استعلام ديون وأقساط متأخرة (Overdue Installments)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "    var json = pm.response.json();",
+                      "    pm.test(\"استجابة المساعد ناجحة\", function() {",
+                      "        pm.expect(json.success).to.be.true;",
+                      "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                      "        pm.expect(json.data.message).to.be.a(\"string\");",
+                      "    });",
+                      "    if (json.data && json.data.pendingAction && json.data.pendingAction.actionId) {",
+                      "        pm.environment.set(\"assistant_action_id\", json.data.pendingAction.actionId);",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"مين عنده قسط متأخر؟\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/command",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "command"
+                  ]
+                },
+                "description": "استعلام عن الأقساط المتأخرة على العملاء وتواريخها."
+              }
+            },
+            {
+              "name": "11.2.4 — استعلام نظرة عامة على الديون (Total Debts Overview)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "    var json = pm.response.json();",
+                      "    pm.test(\"استجابة المساعد ناجحة\", function() {",
+                      "        pm.expect(json.success).to.be.true;",
+                      "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                      "        pm.expect(json.data.message).to.be.a(\"string\");",
+                      "    });",
+                      "    if (json.data && json.data.pendingAction && json.data.pendingAction.actionId) {",
+                      "        pm.environment.set(\"assistant_action_id\", json.data.pendingAction.actionId);",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"الديون كام كلها؟\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/command",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "command"
+                  ]
+                },
+                "description": "استعلام عن إجمالي الديون المستحقة لك والالتزامات اللي عليك."
+              }
+            },
+            {
+              "name": "11.2.5 — استعلام مركب بأداتين (Multiple Tools)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "    var json = pm.response.json();",
+                      "    pm.test(\"استجابة المساعد ناجحة\", function() {",
+                      "        pm.expect(json.success).to.be.true;",
+                      "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                      "        pm.expect(json.data.message).to.be.a(\"string\");",
+                      "    });",
+                      "    if (json.data && json.data.pendingAction && json.data.pendingAction.actionId) {",
+                      "        pm.environment.set(\"assistant_action_id\", json.data.pendingAction.actionId);",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"هات المتأخرين ومشتريات الشهر ده\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/command",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "command"
+                  ]
+                },
+                "description": "ينفذ أداتين في نفس الرد (أقساط متأخرة + إحصائيات مشتريات الشهر)."
+              }
+            },
+            {
+              "name": "11.2.6 — استعلام رصيد عميل وآخر معاملاته (Contact Info)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "    var json = pm.response.json();",
+                      "    pm.test(\"استجابة المساعد ناجحة\", function() {",
+                      "        pm.expect(json.success).to.be.true;",
+                      "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                      "        pm.expect(json.data.message).to.be.a(\"string\");",
+                      "    });",
+                      "    if (json.data && json.data.pendingAction && json.data.pendingAction.actionId) {",
+                      "        pm.environment.set(\"assistant_action_id\", json.data.pendingAction.actionId);",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"محمد حسابه كام؟\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/command",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "command"
+                  ]
+                },
+                "description": "استعلام عن رصيد عميل محدد مع جلب آخر عملياته."
+              }
+            },
+            {
+              "name": "11.2.7 — محادثة متعددة الخطوات: تسجيل بيع آجل (Write Flow)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "    var json = pm.response.json();",
+                      "    pm.test(\"استجابة المساعد ناجحة\", function() {",
+                      "        pm.expect(json.success).to.be.true;",
+                      "        pm.expect(json.data.sessionId).to.be.a(\"string\");",
+                      "        pm.expect(json.data.message).to.be.a(\"string\");",
+                      "    });",
+                      "    if (json.data && json.data.pendingAction && json.data.pendingAction.actionId) {",
+                      "        pm.environment.set(\"assistant_action_id\", json.data.pendingAction.actionId);",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"سجل إن محمد أخد بضاعة آجل بـ 2000 جنيه\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/command",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "command"
+                  ]
+                },
+                "description": "تسجيل معاملة بيع آجل، يرجع response من نوع confirmation ومعه actionId للتأكيد."
+              }
+            },
+            {
+              "name": "11.2.8 — اختبار حماية معدل الطلبات (Rate Limit 429)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"التحقق من كود الاستجابة (200 أو 429)\", function() {",
+                      "    pm.expect(pm.response.code).to.be.oneOf([200, 429]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"أمر متكرر سريع\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/command",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "command"
+                  ]
+                },
+                "description": "اختبار سياسة Rate Limit عند إرسال طلبات متتالية."
+              }
+            },
+            {
+              "name": "11.2.9 — إضافة عميل جديد بالذكاء الاصطناعي (Create Contact)",
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"سجل عميل جديد اسمه إبراهيم خليل ورقمه 01012345678\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/chat",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "chat"
+                  ]
+                },
+                "description": "أمر لإضافة عميل جديد. المساعد سيرد ببطاقة تأكيد (confirmation) تحوي اسم العميل ورقمه."
+              },
+              "response": []
+            },
+            {
+              "name": "11.2.10 — تعيين عميل كمميز VIP (Set Contact VIP)",
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"خلي إبراهيم خليل عميل مميز VIP\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/chat",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "chat"
+                  ]
+                },
+                "description": "أمر لتمييز العميل أو إلغاء تمييزه. سيرد المساعد ببطاقة تأكيد لتغيير حالة الـ VIP."
+              },
+              "response": []
+            },
+            {
+              "name": "11.2.11 — تحديث رقم هاتف عميل (Update Contact Phone)",
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"عدل رقم إبراهيم خليل لـ 01099887766\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/chat",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "chat"
+                  ]
+                },
+                "description": "أمر لتحديث رقم هاتف العميل عبر المساعد مع طلب التأكيد."
+              },
+              "response": []
+            },
+            {
+              "name": "11.2.12 — استعلام ملخص التسجيلات الصوتية (Voice Recordings Summary)",
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"إيه ملخص التسجيلات الصوتية الشهر ده؟\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/chat",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "chat"
+                  ]
+                },
+                "description": "أداة قراءة مباشرة تجلب ملخص المبيعات والمشتريات المسجلة صوتياً لهذا الشهر."
+              },
+              "response": []
+            },
+            {
+              "name": "11.2.13 — استعلام الإشعارات بالفترة (Get Notifications with Period)",
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"هات لي إشعارات النهارده\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/chat",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "chat"
+                  ]
+                },
+                "description": "أداة قراءة تجلب الإشعارات مع فلترة زمنية لليوم أو الأسبوع أو الشهر."
+              },
+              "response": []
+            },
+            {
+              "name": "11.2.14 — تسجيل بيع بالتقسيط (Create Installment Transaction)",
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"سجل بيع بالتقسيط لمحمد علي بمبلغ 6000 على 6 شهور أول قسط أول الشهر الجاي\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/chat",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "chat"
+                  ]
+                },
+                "description": "إنشاء عملية بيع بالتقسيط مع تحديد عدد الأقساط وتاريخ أول قسط وخطة السداد."
+              },
+              "response": []
+            },
+            {
+              "name": "11.2.15 — حذف عملية بيع مع الأقساط (Delete Transaction)",
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sessionId\": \"{{assistant_session_id}}\",\n  \"text\": \"احذف آخر عملية لمحمد علي\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/assistant/chat",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "assistant",
+                    "chat"
+                  ]
+                },
+                "description": "أمر لحذف العملية مع تحذير صريح بإلغاء كل الأقساط غير المدفوعة المرتبطة بها."
+              },
+              "response": []
             }
           ]
         }

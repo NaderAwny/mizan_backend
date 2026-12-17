@@ -5,6 +5,7 @@
 [Ll]ogs/
 [Pp]ublish/
 publish/
+publish*/
 *.zip
 
 ## Visual Studio / Rider / VS Code

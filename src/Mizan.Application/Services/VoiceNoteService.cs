@@ -4,6 +4,7 @@ using Mizan.Core.Entities;
 using Mizan.Core.Enums;
 using Mizan.Core.Exceptions;
 using Mizan.Core.Interfaces;
+using Mizan.Core.Time;
 
 namespace Mizan.Application.Services;
 
@@ -117,6 +118,103 @@ public class VoiceNoteService : IVoiceNoteService
             ?? throw new NotFoundException(nameof(VoiceNote), id);
 
         return MapToResponse(voiceNote);
+    }
+
+    public async Task<VoiceNoteSummaryResponseDto> GetSummaryAsync(
+        Guid ownerUserId,
+        string? period,
+        DateTime? from,
+        DateTime? to,
+        CancellationToken cancellationToken = default)
+    {
+        var shop = await _unitOfWork.Shops.GetByOwnerIdAsync(ownerUserId, cancellationToken)
+            ?? throw new NotFoundException("المحل", ownerUserId);
+
+        DateTime? fromUtc = null;
+        DateTime? toUtc = null;
+        var periodKey = (period ?? "this_month").Trim().ToLowerInvariant();
+
+        var todayLocal = EgyptTime.TodayLocal();
+
+        if (from.HasValue || to.HasValue)
+        {
+            fromUtc = from?.ToUniversalTime();
+            toUtc = to?.ToUniversalTime();
+            periodKey = "custom";
+        }
+        else
+        {
+            switch (periodKey)
+            {
+                case "today":
+                    var (tFrom, tTo) = EgyptTime.LocalDateRangeToUtc(todayLocal, todayLocal);
+                    fromUtc = tFrom;
+                    toUtc = tTo.AddTicks(-1);
+                    break;
+
+                case "yesterday":
+                    var yest = todayLocal.AddDays(-1);
+                    var (yFrom, yTo) = EgyptTime.LocalDateRangeToUtc(yest, yest);
+                    fromUtc = yFrom;
+                    toUtc = yTo.AddTicks(-1);
+                    break;
+
+                case "this_week":
+                    int diff = (7 + (int)todayLocal.DayOfWeek - (int)DayOfWeek.Saturday) % 7;
+                    var startOfWeek = todayLocal.AddDays(-1 * diff);
+                    var (wFrom, wTo) = EgyptTime.LocalDateRangeToUtc(startOfWeek, startOfWeek.AddDays(6));
+                    fromUtc = wFrom;
+                    toUtc = wTo.AddTicks(-1);
+                    break;
+
+                case "last_week":
+                    int diffL = (7 + (int)todayLocal.DayOfWeek - (int)DayOfWeek.Saturday) % 7;
+                    var startOfLastWeek = todayLocal.AddDays(-1 * diffL - 7);
+                    var (lwFrom, lwTo) = EgyptTime.LocalDateRangeToUtc(startOfLastWeek, startOfLastWeek.AddDays(6));
+                    fromUtc = lwFrom;
+                    toUtc = lwTo.AddTicks(-1);
+                    break;
+
+                case "last_month":
+                    var firstOfThis = new DateTime(todayLocal.Year, todayLocal.Month, 1);
+                    var firstOfLast = firstOfThis.AddMonths(-1);
+                    var lastOfLast = firstOfThis.AddDays(-1);
+                    var (lmFrom, lmTo) = EgyptTime.LocalDateRangeToUtc(firstOfLast, lastOfLast);
+                    fromUtc = lmFrom;
+                    toUtc = lmTo.AddTicks(-1);
+                    break;
+
+                case "this_month":
+                default:
+                    var firstOfMonth = new DateTime(todayLocal.Year, todayLocal.Month, 1);
+                    var lastOfMonth = firstOfMonth.AddMonths(1).AddDays(-1);
+                    var (tmFrom, tmTo) = EgyptTime.LocalDateRangeToUtc(firstOfMonth, lastOfMonth);
+                    fromUtc = tmFrom;
+                    toUtc = tmTo.AddTicks(-1);
+                    periodKey = "this_month";
+                    break;
+            }
+        }
+
+        var notes = await _unitOfWork.VoiceNotes.GetActiveByShopAndDateRangeAsync(
+            shop.Id, fromUtc, toUtc, cancellationToken);
+
+        var totalSales = notes
+            .Where(v => v.OperationType == TransactionType.Sale || v.OperationType == TransactionType.InstallmentCollection)
+            .Sum(v => v.Amount);
+
+        var totalPurchases = notes
+            .Where(v => v.OperationType == TransactionType.Purchase || v.OperationType == TransactionType.InstallmentPayment)
+            .Sum(v => v.Amount);
+
+        return new VoiceNoteSummaryResponseDto
+        {
+            TotalSales = totalSales,
+            TotalPurchases = totalPurchases,
+            Net = totalSales - totalPurchases,
+            Count = notes.Count,
+            Period = periodKey
+        };
     }
 
     public async Task DeleteAsync(

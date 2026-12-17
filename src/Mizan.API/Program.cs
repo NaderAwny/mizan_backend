@@ -17,6 +17,8 @@ using Mizan.Infrastructure.Persistence.Repositories;
 using Mizan.Infrastructure.Services.Auth;
 using Mizan.Infrastructure.Services.Email;
 using Mizan.Infrastructure.Services.Push;
+using Mizan.Application.DTOs.Assistant;
+using Mizan.Infrastructure.Services.Gemini;
 
 using Asp.Versioning;
 using Serilog;
@@ -131,6 +133,33 @@ builder.Services.AddScoped<IReminderScanner, ReminderScanner>();
 builder.Services.AddSingleton<IJwtProvider, JwtProvider>();
 builder.Services.AddHealthChecks();
 
+// Assistant & Gemini Services
+builder.Services.Configure<AssistantOptions>(builder.Configuration.GetSection(AssistantOptions.SectionName));
+
+var geminiOptions = builder.Configuration.GetSection(GeminiOptions.SectionName).Get<GeminiOptions>() ?? new GeminiOptions();
+var envGeminiKey = Environment.GetEnvironmentVariable("Gemini__ApiKey") ?? Environment.GetEnvironmentVariable("Gemini:ApiKey");
+if (!string.IsNullOrWhiteSpace(envGeminiKey))
+{
+    geminiOptions.ApiKey = envGeminiKey;
+}
+var envGeminiModel = Environment.GetEnvironmentVariable("Gemini__Model") ?? Environment.GetEnvironmentVariable("Gemini:Model");
+if (!string.IsNullOrWhiteSpace(envGeminiModel))
+{
+    geminiOptions.Model = envGeminiModel;
+}
+
+builder.Services.Configure<GeminiOptions>(options =>
+{
+    options.ApiKey = geminiOptions.ApiKey;
+    options.Model = geminiOptions.Model;
+    options.TimeoutSeconds = geminiOptions.TimeoutSeconds;
+    options.MaxRetries = geminiOptions.MaxRetries;
+});
+
+builder.Services.AddHttpClient<IGeminiClient, GeminiClient>();
+builder.Services.AddScoped<IAssistantSessionStore, AssistantSessionStore>();
+builder.Services.AddScoped<IAssistantService, AssistantService>();
+
 var emailOptions = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
 if (!builder.Environment.IsEnvironment("Testing"))
 {
@@ -189,6 +218,7 @@ builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.Period
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.ReminderTriggerWorker>();
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.ReminderCheckService>();
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.PeriodicReportEmailRetryService>();
+builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.AssistantSessionCleanupWorker>();
 
 // 6. JWT Authentication & Strict Key Validation
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -289,6 +319,21 @@ builder.Services.AddRateLimiter(options =>
         var ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var limit = builder.Environment.IsEnvironment("Testing") ? 2000 : 100;
         return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = limit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+    });
+
+    // Assistant endpoints: 20 requests/minute per user
+    options.AddPolicy<string>("AssistantPolicy", context =>
+    {
+        var partitionKey = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? context.Connection.RemoteIpAddress?.ToString()
+            ?? "unknown";
+        var limit = builder.Environment.IsEnvironment("Testing") ? 2000 : 20;
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = limit,
             Window = TimeSpan.FromMinutes(1),

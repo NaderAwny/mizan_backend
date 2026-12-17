@@ -42,6 +42,26 @@ public class VoiceNoteRepository : IVoiceNoteRepository
         return ((IReadOnlyList<VoiceNote>)items, total);
     }
 
+    public async Task<IReadOnlyList<VoiceNote>> GetActiveByShopAndDateRangeAsync(
+        Guid shopId, DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken = default)
+    {
+        var query = _dbSet
+            .Include(v => v.Contact)
+            .Where(v => v.ShopId == shopId && v.IsActive);
+
+        if (fromUtc.HasValue)
+            query = query.Where(v => v.OperationDate >= fromUtc.Value);
+
+        if (toUtc.HasValue)
+            query = query.Where(v => v.OperationDate <= toUtc.Value);
+
+        var list = await query
+            .OrderByDescending(v => v.OperationDate)
+            .ToListAsync(cancellationToken);
+
+        return list;
+    }
+
     public async Task AddAsync(VoiceNote voiceNote, CancellationToken cancellationToken = default)
     {
         await _dbSet.AddAsync(voiceNote, cancellationToken);

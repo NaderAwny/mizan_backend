@@ -16,5 +16,11 @@ public interface IVoiceNoteRepository
         int pageSize,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<VoiceNote>> GetActiveByShopAndDateRangeAsync(
+        Guid shopId,
+        DateTime? fromUtc,
+        DateTime? toUtc,
+        CancellationToken cancellationToken = default);
+
     Task AddAsync(VoiceNote voiceNote, CancellationToken cancellationToken = default);
 }

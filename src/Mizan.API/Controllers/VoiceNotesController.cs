@@ -11,6 +11,8 @@ namespace Mizan.API.Controllers;
 [ApiController]
 [Route("api/voice-notes")]
 [Route("api/v{version:apiVersion}/voice-notes")]
+[Route("api/voice-recordings")]
+[Route("api/v{version:apiVersion}/voice-recordings")]
 public class VoiceNotesController : BaseController
 {
     private readonly IVoiceNoteService _voiceNoteService;
@@ -67,6 +69,20 @@ public class VoiceNotesController : BaseController
         var response = await _voiceNoteService.GetPagedAsync(
             CurrentUserId, page, pageSize, cancellationToken);
         return Ok(response);
+    }
+
+    /// <summary>
+    /// GET /api/voice-notes/summary?period=this_month|today|last_month|from=&amp;to= — ملخص التسجيلات الصوتية
+    /// </summary>
+    [HttpGet("summary")]
+    public async Task<IActionResult> GetSummary(
+        [FromQuery] string? period,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
+        CancellationToken cancellationToken)
+    {
+        var response = await _voiceNoteService.GetSummaryAsync(CurrentUserId, period, from, to, cancellationToken);
+        return Success(response);
     }
 
     /// <summary>

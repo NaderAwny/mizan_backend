@@ -22,6 +22,56 @@ namespace Mizan.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Mizan.Core.Entities.AssistantSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTime>("LastActivityAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("last_activity_at");
+
+                    b.Property<string>("MessagesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("messages_json");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("StateJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("state_json");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_assistant_sessions_expires_at");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_assistant_sessions_user_id");
+
+                    b.ToTable("assistant_sessions", (string)null);
+                });
+
             modelBuilder.Entity("Mizan.Core.Entities.Contact", b =>
                 {
                     b.Property<Guid>("Id")
@@ -695,6 +745,17 @@ namespace Mizan.Infrastructure.Migrations
                     b.ToTable("voice_notes", (string)null);
                 });
 
+            modelBuilder.Entity("Mizan.Core.Entities.AssistantSession", b =>
+                {
+                    b.HasOne("Mizan.Core.Entities.User", "User")
+                        .WithMany("AssistantSessions")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Mizan.Core.Entities.Contact", b =>
                 {
                     b.HasOne("Mizan.Core.Entities.User", "Owner")
@@ -873,6 +934,8 @@ namespace Mizan.Infrastructure.Migrations
 
             modelBuilder.Entity("Mizan.Core.Entities.User", b =>
                 {
+                    b.Navigation("AssistantSessions");
+
                     b.Navigation("DeviceTokens");
 
                     b.Navigation("RefreshTokens");

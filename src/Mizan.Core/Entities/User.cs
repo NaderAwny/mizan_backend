@@ -19,6 +19,7 @@ public class User
     public Shop? Shop { get; private set; }
     public ICollection<RefreshToken> RefreshTokens { get; private set; } = new List<RefreshToken>();
     public ICollection<DeviceToken> DeviceTokens { get; private set; } = new List<DeviceToken>();
+    public ICollection<AssistantSession> AssistantSessions { get; private set; } = new List<AssistantSession>();
 
     private User() { } // Required for EF Core
 

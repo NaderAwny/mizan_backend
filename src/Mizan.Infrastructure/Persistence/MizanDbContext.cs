@@ -22,6 +22,7 @@ public class MizanDbContext : DbContext
     public DbSet<PeriodicReport> PeriodicReports => Set<PeriodicReport>();
     public DbSet<VoiceNote> VoiceNotes => Set<VoiceNote>();
     public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
+    public DbSet<AssistantSession> AssistantSessions => Set<AssistantSession>();
 
     // Restore DateTimeKind.Utc for every DateTime/DateTime? read back from SQL Server (datetime2
     // does not store Kind, so values come back Unspecified and would otherwise serialize without a
