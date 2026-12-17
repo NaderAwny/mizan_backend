@@ -1,6 +1,8 @@
 using Mizan.Application.DTOs.Reports;
 using Mizan.Application.Interfaces;
 using Mizan.Core.Enums;
+using Mizan.Core.Text;
+using Mizan.Core.Time;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -50,7 +52,7 @@ public class ReportPdfGenerator : IReportPdfGenerator
                         .Bold()
                         .FontColor(Colors.Green.Darken2);
 
-                    col.Item().Text($"تقرير دوري للعمليات — الدفعة #{model.BatchNumber}")
+                    col.Item().Text($"تقريرك الدوري — الدفعة #{model.BatchNumber}")
                         .FontSize(14)
                         .SemiBold()
                         .FontColor(Colors.Grey.Darken2);
@@ -58,7 +60,7 @@ public class ReportPdfGenerator : IReportPdfGenerator
 
                 row.ConstantItem(180).Column(col =>
                 {
-                    col.Item().AlignRight().Text($"تاريخ التقرير: {model.GeneratedAt:yyyy-MM-dd HH:mm}")
+                    col.Item().AlignRight().Text($"تاريخ التقرير: {NotificationText.ArabicDate(EgyptTime.ToLocalDate(model.GeneratedAt))}")
                         .FontSize(9)
                         .FontColor(Colors.Grey.Medium);
 
@@ -88,7 +90,7 @@ public class ReportPdfGenerator : IReportPdfGenerator
                 row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten2).Background(Colors.Grey.Lighten5).Padding(10).Column(c =>
                 {
                     c.Item().Text("إجمالي المبيعات (Sale)").FontSize(10).FontColor(Colors.Grey.Darken1);
-                    c.Item().PaddingTop(4).Text($"{model.TotalSalesAmount:N2} ج.م").FontSize(14).Bold().FontColor(Colors.Green.Darken2);
+                    c.Item().PaddingTop(4).Text(NotificationText.Money(model.TotalSalesAmount)).FontSize(14).Bold().FontColor(Colors.Green.Darken2);
                 });
 
                 row.ConstantItem(10);
@@ -97,7 +99,7 @@ public class ReportPdfGenerator : IReportPdfGenerator
                 row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten2).Background(Colors.Grey.Lighten5).Padding(10).Column(c =>
                 {
                     c.Item().Text("إجمالي المشتريات (Purchase)").FontSize(10).FontColor(Colors.Grey.Darken1);
-                    c.Item().PaddingTop(4).Text($"{model.TotalPurchasesAmount:N2} ج.م").FontSize(14).Bold().FontColor(Colors.Red.Darken2);
+                    c.Item().PaddingTop(4).Text(NotificationText.Money(model.TotalPurchasesAmount)).FontSize(14).Bold().FontColor(Colors.Red.Darken2);
                 });
 
                 row.ConstantItem(10);
@@ -106,7 +108,7 @@ public class ReportPdfGenerator : IReportPdfGenerator
                 row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten2).Background(Colors.Grey.Lighten5).Padding(10).Column(c =>
                 {
                     c.Item().Text("صافي العمليات (Net)").FontSize(10).FontColor(Colors.Grey.Darken1);
-                    c.Item().PaddingTop(4).Text($"{netAmount:N2} ج.م").FontSize(14).Bold().FontColor(netAmount >= 0 ? Colors.Green.Darken2 : Colors.Red.Darken2);
+                    c.Item().PaddingTop(4).Text(NotificationText.Money(netAmount)).FontSize(14).Bold().FontColor(netAmount >= 0 ? Colors.Green.Darken2 : Colors.Red.Darken2);
                 });
 
                 row.ConstantItem(10);
@@ -141,7 +143,7 @@ public class ReportPdfGenerator : IReportPdfGenerator
                 table.Header(header =>
                 {
                     header.Cell().Background(Colors.Green.Darken2).Padding(6).AlignCenter().Text("#").FontColor(Colors.White).Bold();
-                    header.Cell().Background(Colors.Green.Darken2).Padding(6).Text("الطرف").FontColor(Colors.White).Bold();
+                    header.Cell().Background(Colors.Green.Darken2).Padding(6).Text("العميل").FontColor(Colors.White).Bold();
                     header.Cell().Background(Colors.Green.Darken2).Padding(6).AlignCenter().Text("النوع").FontColor(Colors.White).Bold();
                     header.Cell().Background(Colors.Green.Darken2).Padding(6).AlignRight().Text("المبلغ").FontColor(Colors.White).Bold();
                     header.Cell().Background(Colors.Green.Darken2).Padding(6).AlignCenter().Text("التاريخ").FontColor(Colors.White).Bold();
@@ -160,8 +162,8 @@ public class ReportPdfGenerator : IReportPdfGenerator
                     table.Cell().Background(bgColor).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignCenter().Text(index.ToString());
                     table.Cell().Background(bgColor).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).Text(string.IsNullOrWhiteSpace(tx.ContactName) ? "-" : tx.ContactName);
                     table.Cell().Background(bgColor).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignCenter().Text(typeText).FontColor(typeColor).SemiBold();
-                    table.Cell().Background(bgColor).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignRight().Text($"{tx.Amount:N2}").Bold();
-                    table.Cell().Background(bgColor).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignCenter().Text($"{tx.TransactionDate:yyyy-MM-dd}");
+                    table.Cell().Background(bgColor).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignRight().Text(NotificationText.Amount(tx.Amount)).Bold();
+                    table.Cell().Background(bgColor).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignCenter().Text(NotificationText.ArabicDate(EgyptTime.ToLocalDate(tx.TransactionDate)));
                     table.Cell().Background(bgColor).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignCenter().Text(planText);
 
                     index++;

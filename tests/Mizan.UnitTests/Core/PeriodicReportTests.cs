@@ -94,8 +94,8 @@ public class PeriodicReportTests
         Assert.Equal(reportId, notification.PeriodicReportId);
         Assert.Equal(NotificationType.PeriodicReportReady, notification.Type);
         Assert.False(notification.IsRead);
-        Assert.Contains("#2", notification.Title);
-        Assert.Contains("1200", notification.Message);
-        Assert.Contains("300", notification.Message);
+        Assert.Equal("تقريرك الدوري #2 جاهز: مبيعات 1,200 جنيه", notification.Title);
+        Assert.Contains("7 عمليات", notification.Message);
+        Assert.Contains("مشتريات 300 جنيه", notification.Message);
     }
 }

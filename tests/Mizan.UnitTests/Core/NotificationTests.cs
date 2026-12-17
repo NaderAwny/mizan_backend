@@ -13,10 +13,10 @@ public class NotificationTests
         Guid ownerUserId = Guid.NewGuid();
         Guid transactionId = Guid.NewGuid();
         Guid installmentId = Guid.NewGuid();
-        string contactName = "أحمد محمد";
-        decimal amount = 1500.50m;
-        var dueDate = DateTime.UtcNow.Date.AddDays(3);
-        int daysUntilDue = 3;
+        string contactName = "أحمد";
+        decimal amount = 1500m;
+        var dueDate = new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc);
+        int daysUntilDue = 2;
 
         // Act
         var notification = Notification.CreateInstallmentReminder(
@@ -28,10 +28,11 @@ public class NotificationTests
         Assert.Equal(transactionId, notification.TransactionId);
         Assert.Equal(installmentId, notification.InstallmentId);
         Assert.False(notification.IsRead);
-        Assert.Contains("تذكير بقسط مستحق قريباً", notification.Title);
-        Assert.Contains("1500.5", notification.Message);
-        Assert.Contains("3 أيام", notification.Message);
-        Assert.Contains(contactName, notification.Message);
+        Assert.Equal("أحمد عنده قسط 1,500 جنيه بعد يومين", notification.Title);
+        Assert.Contains("الأحد 20 ديسمبر", notification.Message);
+        Assert.Contains("ابعت تذكير واتساب لأحمد", notification.Message);
+        Assert.DoesNotContain("2026-12-20", notification.Message);
+        Assert.DoesNotContain("للطرف", notification.Message);
     }
 
     [Fact]
@@ -51,10 +52,9 @@ public class NotificationTests
             ownerUserId, transactionId, installmentId, contactName, amount, dueDate, daysUntilDue);
 
         // Assert
-        Assert.Equal("تذكير بقسط مستحق اليوم", notification.Title);
-        Assert.Contains("مستحق اليوم", notification.Message);
-        Assert.Contains("2000", notification.Message);
-        Assert.Contains(contactName, notification.Message);
+        Assert.Equal("محمود علي عنده قسط 2,000 جنيه النهاردة", notification.Title);
+        Assert.Contains("الاستحقاق النهاردة", notification.Message);
+        Assert.Contains("ابعت تذكير واتساب لمحمود علي", notification.Message);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public class NotificationTests
         var installmentId = Guid.NewGuid();
         var shopOwnerName = "نادر";
         var amount = 500m;
-        var dueDate = DateTime.UtcNow.Date;
+        var dueDate = DateTime.UtcNow;
 
         var notification = Notification.CreateInstallmentReminderForContact(
             ownerUserId: ownerUserId,
@@ -91,20 +91,44 @@ public class NotificationTests
 
         Assert.Equal(NotificationType.InstallmentReminderToContact, notification.Type);
         Assert.Equal(ownerUserId, notification.OwnerUserId);
-        Assert.Contains("نادر", notification.Message);
-        Assert.Contains("500", notification.Message);
-        Assert.Contains("اليوم", notification.Message);
+        Assert.Equal("قسطك لنادر 500 جنيه النهاردة", notification.Title);
+        Assert.Contains("تأكيد الدفع", notification.Message);
         Assert.False(notification.IsRead);
     }
 
     [Fact]
     public void CreateInstallmentReminderForContact_ShouldContainDateLabel_WhenDueDateInFuture()
     {
-        var futureDate = DateTime.UtcNow.Date.AddDays(5);
+        var futureDate = DateTime.UtcNow.AddDays(5);
         var notification = Notification.CreateInstallmentReminderForContact(
             Guid.NewGuid(), null, null, "محمد", 1000m, futureDate);
 
         Assert.Equal(NotificationType.InstallmentReminderToContact, notification.Type);
-        Assert.Contains(futureDate.ToString("yyyy/MM/dd"), notification.Message);
+        Assert.Equal("قسطك لمحمد 1,000 جنيه بعد 5 أيام", notification.Title);
+        Assert.DoesNotContain(futureDate.ToString("yyyy/MM/dd"), notification.Message);
+        Assert.DoesNotContain(futureDate.ToString("yyyy-MM-dd"), notification.Message);
+    }
+
+    [Fact]
+    public void CreateInstallmentReminder_WhenOverdue_TitleHasNameDaysAndAmount()
+    {
+        var notification = Notification.CreateInstallmentReminder(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "أحمد", 1500m,
+            new DateTime(2026, 12, 14, 0, 0, 0, DateTimeKind.Utc), -3);
+
+        Assert.Equal("أحمد متأخر 3 أيام عن 1,500 جنيه", notification.Title);
+        Assert.Contains("كان مستحق الاثنين 14 ديسمبر", notification.Message);
+        Assert.Contains("ابعت تذكير واتساب لأحمد النهاردة", notification.Message);
+    }
+
+    [Fact]
+    public void CreateWhatsAppReply_TitleHasNameAndAmount_MessageAsksToRecordManually()
+    {
+        var notification = Notification.CreateWhatsAppReply(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "أحمد", "دفعت القسط", 1500m);
+
+        Assert.Equal("أحمد رد على تذكير قسط 1,500 جنيه", notification.Title);
+        Assert.Contains("دفعت القسط", notification.Message);
+        Assert.Contains("ما اتسجلش تلقائياً", notification.Message);
     }
 }

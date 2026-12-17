@@ -218,7 +218,7 @@ public class WhatsAppSprint4Tests
             NullLogger<WhatsAppCloudApiSender>.Instance);
 
         var result = await sender.SendTemplateAsync(new WhatsAppTemplateMessage(
-            "201012345678", "أحمد محمد", 500m, new DateTime(2026, 12, 20), "due_today"));
+            "201012345678", "أحمد محمد", 1500m, new DateTime(2026, 12, 20), "due_today"));
 
         Assert.True(result.Success);
         Assert.Equal("wamid.test-1", result.ProviderMessageId);
@@ -227,6 +227,9 @@ public class WhatsAppSprint4Tests
         Assert.Contains("installment_reminder", handler.LastBody);
         Assert.Contains("ar_EG", handler.LastBody);
         Assert.Contains("201012345678", handler.LastBody);
+        // متغير المبلغ منسق بفواصل آلاف، والتاريخ عربي مش ISO
+        Assert.Contains("1,500", handler.LastBody);
+        Assert.DoesNotContain("2026-12-20", handler.LastBody);
     }
 
     // ───────────────────────── Auto service ─────────────────────────
@@ -567,6 +570,19 @@ public class WhatsAppSprint4Tests
         Assert.Contains(anomalies, a => a.Type == "late_vs_pattern");
         Assert.Contains(anomalies, a => a.Type == "sales_drop");
         Assert.Contains(anomalies, a => a.Type == "vip_absent");
+
+        var late = anomalies.Single(a => a.Type == "late_vs_pattern");
+        Assert.Contains("أحمد محمد متأخر 8 أيام عن 400 جنيه", late.Title);
+        Assert.Contains("كلّم أحمد محمد النهاردة", late.Message);
+
+        var drop = anomalies.Single(a => a.Type == "sales_drop");
+        Assert.Contains("مبيعات آخر 7 أيام 1,200 جنيه، نازلة 40%", drop.Title);
+        Assert.Contains("2,000 جنيه", drop.Message);
+
+        var vipAnomaly = anomalies.Single(a => a.Type == "vip_absent");
+        Assert.Contains("عميل مميز ماجاش من 40 يوم", vipAnomaly.Title);
+        Assert.Contains("آخر تعامل معاه كان", vipAnomaly.Message);
+        Assert.Contains("كلّم عميل مميز النهاردة", vipAnomaly.Message);
     }
 
     // ───────────────────────── Entity transitions ─────────────────────────

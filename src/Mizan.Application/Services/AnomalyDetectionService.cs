@@ -2,6 +2,7 @@ using Mizan.Application.DTOs.Reminders;
 using Mizan.Application.Interfaces;
 using Mizan.Core.Enums;
 using Mizan.Core.Interfaces;
+using Mizan.Core.Text;
 using Mizan.Core.Time;
 
 namespace Mizan.Application.Services;
@@ -89,12 +90,17 @@ public class AnomalyDetectionService : IAnomalyDetectionService
             var contact = latePending.Installment.Transaction!.Contact;
             var contactName = contact?.Name ?? latePending.Installment.Transaction!.PartyName;
 
+            var dueLocal = EgyptTime.ToLocalDate(latePending.Installment.DueDate);
+            var lastPaidLocal = EgyptTime.ToLocalDate(paid.Max(i => i.PaidAt!.Value));
+
             result.Add(new AnomalyResponse
             {
                 Type = "late_vs_pattern",
-                Title = "عميل اتأخر عن نمطه",
-                Message = $"{contactName} كان بيدفع في معاده عادة، ودلوقتي قسطه " +
-                          $"{latePending.Installment.Amount:G29} جنيه متأخر {latePending.DaysOverdue} يوم.",
+                Title = $"{contactName} متأخر {NotificationText.Days(latePending.DaysOverdue)} " +
+                        $"عن {NotificationText.Money(latePending.Installment.Amount)} وهو عادة بيدفع في معاده",
+                Message = $"القسط كان مستحق {NotificationText.ArabicDate(dueLocal, todayLocal)}، " +
+                          $"وآخر قسط دفعه كان {NotificationText.ArabicDate(lastPaidLocal, todayLocal)}. " +
+                          $"كلّم {contactName} النهاردة واطمن عليه، وسجّل اللي تتفقوا عليه.",
                 ContactId = group.Key
             });
         }
@@ -129,9 +135,9 @@ public class AnomalyDetectionService : IAnomalyDetectionService
         return new AnomalyResponse
         {
             Type = "sales_drop",
-            Title = "مبيعات الأسبوع نازلة",
-            Message = $"مبيعات آخر 7 أيام {currentWeek:G29} جنيه، نازلة {dropPercent}% " +
-                      $"عن الأسبوع اللي قبله ({previousWeek:G29} جنيه).",
+            Title = $"مبيعات آخر 7 أيام {NotificationText.Money(currentWeek)}، نازلة {dropPercent}%",
+            Message = $"الأسبوع اللي قبله كانت {NotificationText.Money(previousWeek)}. " +
+                      "راجع عملاءك اللي اشتروا منك الأسبوع اللي فات، وكلّم اللي ما جاش منهم النهاردة.",
             ContactId = null
         };
     }
@@ -157,11 +163,15 @@ public class AnomalyDetectionService : IAnomalyDetectionService
             if (absentDays < VipAbsentDays)
                 continue;
 
+            string lastActivityText = lastTransaction != null
+                ? $"آخر تعامل معاه كان {NotificationText.ArabicDate(lastActivityLocal, todayLocal)}، وهو من عملائك المميزين."
+                : $"مسجل عندك كعميل مميز من {NotificationText.ArabicDate(lastActivityLocal, todayLocal)} ولسه مفيش تعامل مسجل معاه.";
+
             result.Add(new AnomalyResponse
             {
                 Type = "vip_absent",
-                Title = "عميل VIP غايب",
-                Message = $"{contact.Name} من عملائك المميزين ومفيش تعامل معاه من {absentDays} يوم.",
+                Title = $"{contact.Name} ماجاش من {NotificationText.Days(absentDays)}",
+                Message = $"{lastActivityText} كلّم {contact.Name} النهاردة واطمن عليه.",
                 ContactId = contact.Id
             });
         }

@@ -101,7 +101,7 @@ public class ReminderQueueServiceTests
 
         Assert.StartsWith("https://wa.me/201012345678?text=", dueToday.WhatsAppUrl);
         Assert.Contains("أحمد محمد", dueToday.MessageText);
-        Assert.Contains("500", dueToday.MessageText);
+        Assert.Contains("500 جنيه", dueToday.MessageText);
     }
 
     [Fact]

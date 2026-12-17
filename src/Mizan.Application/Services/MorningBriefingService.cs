@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging;
+using Mizan.Application.DTOs.Reminders;
 using Mizan.Application.Interfaces;
 using Mizan.Core.Entities;
 using Mizan.Core.Enums;
 using Mizan.Core.Interfaces;
+using Mizan.Core.Text;
 using Mizan.Core.Time;
 
 namespace Mizan.Application.Services;
@@ -51,19 +53,13 @@ public class MorningBriefingService : IMorningBriefingService
 
                 var queue = await _reminderQueueService.GetTodayQueueAsync(user.Id, cancellationToken);
 
-                var dueToday = queue.Items.Where(i => i.Stage == ReminderQueueService.StageDueToday).ToList();
-                var overdue = queue.Items
-                    .Where(i => i.Stage == ReminderQueueService.StageOverdue
-                             || i.Stage == ReminderQueueService.StageEscalated)
-                    .ToList();
-
                 var collectedYesterday = await _unitOfWork.Installments.GetPaidByPaidRangeAsync(
                     yesterdayStartUtc, yesterdayEndUtcExclusive, user.Id, cancellationToken);
 
                 // كشف شذوذ بسيط (Sprint 4): سطرين كحد أقصى، ومرة واحدة في اليوم
                 // لأن علامة إشعار ملخص الصبح نفسها تمنع التكرار.
                 var anomalies = _anomalyDetectionService == null
-                    ? new List<DTOs.Reminders.AnomalyResponse>()
+                    ? new List<AnomalyResponse>()
                     : (await _anomalyDetectionService.GetAnomaliesAsync(user.Id, cancellationToken))
                         .Take(2)
                         .ToList();
@@ -71,16 +67,13 @@ public class MorningBriefingService : IMorningBriefingService
                 if (queue.TotalCount == 0 && collectedYesterday.Count == 0 && anomalies.Count == 0)
                     continue;
 
-                string message =
-                    $"النهاردة ليك {dueToday.Count} قسط مستحق بـ {dueToday.Sum(i => i.Amount):G29} جنيه، " +
-                    $"ومتأخر {overdue.Count} قسط بـ {overdue.Sum(i => i.Amount):G29} جنيه. " +
-                    $"امبارح اتحصّل {collectedYesterday.Sum(i => i.Amount):G29} جنيه. " +
-                    $"عندك {queue.TotalCount} رسالة واتساب جاهزة للإرسال.";
+                var (title, message) = BuildBriefing(
+                    queue.Items,
+                    collectedYesterday.Sum(i => i.Amount),
+                    anomalies,
+                    today);
 
-                foreach (var anomaly in anomalies)
-                    message += $" تنبيه: {anomaly.Message}";
-
-                var notification = Notification.CreateMorningBriefing(user.Id, message);
+                var notification = Notification.CreateMorningBriefing(user.Id, message, title);
                 await _unitOfWork.Notifications.AddAsync(notification, cancellationToken);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -107,5 +100,91 @@ public class MorningBriefingService : IMorningBriefingService
         }
 
         return sentCount;
+    }
+
+    /// <summary>
+    /// صياغة ملخص الصبح من بيانات القائمة والتحصيل والتنبيهات بس:
+    /// العنوان بإجمالي تحصيل النهاردة، والمتن يبدأ بأهم اسم يبدأ بيه،
+    /// ثم المتأخر الأهم، وعدد رسائل واتساب الجاهزة كخطوة جاية واحدة.
+    /// </summary>
+    public static (string Title, string Message) BuildBriefing(
+        IReadOnlyList<ReminderQueueItemResponse> queueItems,
+        decimal collectedYesterdayAmount,
+        IReadOnlyList<AnomalyResponse> anomalies,
+        DateTime todayLocal)
+    {
+        var dueToday = queueItems.Where(i => i.Stage == ReminderQueueService.StageDueToday).ToList();
+        var overdue = queueItems
+            .Where(i => i.Stage == ReminderQueueService.StageOverdue
+                     || i.Stage == ReminderQueueService.StageEscalated)
+            .ToList();
+        var upcoming = queueItems
+            .Where(i => i.Stage == ReminderQueueService.StageUpcoming)
+            .OrderBy(i => i.DueDate)
+            .ToList();
+
+        decimal dueTodayTotal = dueToday.Sum(i => i.Amount);
+        decimal overdueTotal = overdue.Sum(i => i.Amount);
+        var mostOverdue = overdue
+            .OrderByDescending(i => i.DaysOverdue)
+            .ThenByDescending(i => i.Amount)
+            .FirstOrDefault();
+
+        string title;
+        if (dueToday.Count > 0)
+            title = $"النهاردة عندك {NotificationText.Money(dueTodayTotal)} تحصيل";
+        else if (overdue.Count > 0)
+            title = $"مفيش تحصيل النهاردة، وعندك {NotificationText.Money(overdueTotal)} متأخرة";
+        else if (upcoming.Count > 0)
+            title = "مفيش تحصيل النهاردة";
+        else if (collectedYesterdayAmount > 0)
+            title = $"امبارح حصّلت {NotificationText.Money(collectedYesterdayAmount)}، والنهاردة مفيش تحصيل";
+        else
+            title = anomalies.Count > 0 ? anomalies[0].Title : "ملخص ميزان الصباحي";
+
+        var sentences = new List<string>();
+
+        if (dueToday.Count > 0)
+        {
+            var first = dueToday.OrderByDescending(i => i.Amount).First();
+            sentences.Add(dueToday.Count == 1
+                ? $"ابدأ بـ{first.ContactName}، قسطه {NotificationText.Money(first.Amount)} مستحق النهاردة."
+                : $"ابدأ بـ{first.ContactName} ({NotificationText.Money(first.Amount)})، ولسه عندك " +
+                  $"{NotificationText.Counted(dueToday.Count - 1, "قسط واحد", "قسطين", "أقساط", "قسط")} مستحق النهاردة.");
+        }
+        else if (upcoming.Count > 0 && overdue.Count == 0)
+        {
+            var next = upcoming[0];
+            var nextDueLocal = EgyptTime.ToLocalDate(next.DueDate);
+            int daysUntil = (nextDueLocal - todayLocal.Date).Days;
+            sentences.Add(
+                $"أقرب قسط جاي {next.ContactName} {NotificationText.Money(next.Amount)} " +
+                $"{NotificationText.InDays(daysUntil)} ({NotificationText.ArabicDate(nextDueLocal, todayLocal)}).");
+        }
+
+        if (mostOverdue != null)
+        {
+            sentences.Add(
+                $"المتأخر الأهم {mostOverdue.ContactName}: {NotificationText.Money(mostOverdue.Amount)} " +
+                $"متأخر {NotificationText.Days(mostOverdue.DaysOverdue)}.");
+        }
+
+        if (collectedYesterdayAmount > 0 && dueToday.Count > 0)
+            sentences.Add($"امبارح اتحصّل {NotificationText.Money(collectedYesterdayAmount)}.");
+
+        if (queueItems.Count > 0)
+        {
+            sentences.Add(
+                $"عندك {NotificationText.Counted(queueItems.Count, "رسالة واتساب واحدة جاهزة", "رسالتين واتساب جاهزين", "رسائل واتساب جاهزة", "رسالة واتساب جاهزة")} " +
+                "للإرسال من قائمة تذكيرات النهاردة.");
+        }
+
+        foreach (var anomaly in anomalies)
+            sentences.Add($"تنبيه: {anomaly.Message}");
+
+        if (sentences.Count == 0)
+            sentences.Add("مفيش أقساط مستحقة النهاردة ولا متأخرات محتاجة متابعة.");
+
+        return (title, string.Join(" ", sentences));
     }
 }

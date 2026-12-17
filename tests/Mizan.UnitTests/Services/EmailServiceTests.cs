@@ -1,158 +1,134 @@
 using System.Net;
-using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Mizan.Core.Exceptions;
 using Mizan.Infrastructure.Services.Email;
-using SendGrid;
-using SendGrid.Helpers.Mail;
 using Xunit;
 
 namespace Mizan.UnitTests.Services;
 
+/// <summary>
+/// اختبارات EmailService على Brevo الحالي (HttpClient) — من غير أي إرسال فعلي.
+/// النصوص بنفس قاعدة الإشعارات: العنوان فيه الاسم والمبلغ، والمتن فيه خطوة جاية.
+/// </summary>
 public class EmailServiceTests
 {
-    private class FakeSendGridClient : ISendGridClient
+    private class FakeHttpMessageHandler : HttpMessageHandler
     {
         public HttpStatusCode StatusCodeToReturn { get; set; } = HttpStatusCode.Accepted;
-        public string ResponseBody { get; set; } = "{\"message\":\"success\"}";
         public Exception? ExceptionToThrow { get; set; }
-        public List<SendGridMessage> SentMessages { get; } = new();
+        public List<string> RequestBodies { get; } = new();
 
-        public Task<Response> SendEmailAsync(SendGridMessage msg, CancellationToken cancellationToken = default)
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (ExceptionToThrow != null)
-            {
                 throw ExceptionToThrow;
-            }
 
-            SentMessages.Add(msg);
-            var response = new Response(
-                StatusCodeToReturn,
-                new StringContent(ResponseBody),
-                new HttpResponseMessage(StatusCodeToReturn).Headers);
+            RequestBodies.Add(request.Content == null
+                ? string.Empty
+                : await request.Content.ReadAsStringAsync(cancellationToken));
 
-            return Task.FromResult(response);
+            return new HttpResponseMessage(StatusCodeToReturn)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
         }
 
-        public string UrlPath { get; set; } = string.Empty;
-        public string Version { get; set; } = "v3";
-        public string MediaType { get; set; } = "application/json";
-
-        public AuthenticationHeaderValue AddAuthorization(KeyValuePair<string, string> header)
+        public JsonElement LastJson()
         {
-            return new AuthenticationHeaderValue(header.Key, header.Value);
-        }
-
-        public Task<Response> MakeRequest(HttpRequestMessage request, CancellationToken cancellationToken = default)
-        {
-            throw new NotImplementedException();
-        }
-
-        public Task<Response> RequestAsync(
-            SendGridClient.Method method,
-            string? urlPath = null,
-            string? requestBody = null,
-            string? queryParams = null,
-            CancellationToken cancellationToken = default)
-        {
-            throw new NotImplementedException();
+            using var document = JsonDocument.Parse(RequestBodies.Single());
+            return document.RootElement.Clone();
         }
     }
 
-    private static (EmailService Service, FakeSendGridClient FakeClient) CreateService(
+    private class FakeHttpClientFactory : IHttpClientFactory
+    {
+        private readonly HttpMessageHandler _handler;
+
+        public FakeHttpClientFactory(HttpMessageHandler handler) => _handler = handler;
+
+        public HttpClient CreateClient(string name) => new(_handler, disposeHandler: false);
+    }
+
+    private static (EmailService Service, FakeHttpMessageHandler Handler) CreateService(
         bool useMockInDevelopment = false,
-        string apiKey = "SG.fake-test-key",
         string senderEmail = "no-reply@mizanapp.com",
         string senderName = "Mizan")
     {
         var options = Options.Create(new EmailOptions
         {
-            ApiKey = apiKey,
+            ApiKey = "fake-test-key",
             SenderEmail = senderEmail,
             SenderName = senderName,
             UseMockInDevelopment = useMockInDevelopment
         });
 
-        var fakeClient = new FakeSendGridClient();
-        var logger = NullLogger<EmailService>.Instance;
-        var service = new EmailService(options, logger, fakeClient);
+        var handler = new FakeHttpMessageHandler();
+        var service = new EmailService(
+            options,
+            new FakeHttpClientFactory(handler),
+            NullLogger<EmailService>.Instance);
 
-        return (service, fakeClient);
+        return (service, handler);
     }
 
     [Fact]
-    public async Task SendOtpEmailAsync_WhenMockModeEnabled_ReturnsTrueWithoutCallingSendGrid()
+    public async Task SendOtpEmailAsync_WhenMockModeEnabled_ReturnsTrueWithoutCallingBrevo()
     {
-        var (service, fakeClient) = CreateService(useMockInDevelopment: true);
+        var (service, handler) = CreateService(useMockInDevelopment: true);
 
         var result = await service.SendOtpEmailAsync("test@example.com", "123456");
 
         Assert.True(result);
-        Assert.Empty(fakeClient.SentMessages);
+        Assert.Empty(handler.RequestBodies);
     }
 
     [Fact]
-    public async Task SendInstallmentReminderEmailAsync_WhenMockModeEnabled_ReturnsTrueWithoutCallingSendGrid()
+    public async Task SendInstallmentReminderEmailAsync_WhenMockModeEnabled_ReturnsTrueWithoutCallingBrevo()
     {
-        var (service, fakeClient) = CreateService(useMockInDevelopment: true);
+        var (service, handler) = CreateService(useMockInDevelopment: true);
 
         var result = await service.SendInstallmentReminderEmailAsync(
-            "test@example.com",
-            "أحمد",
-            "محمد",
-            500m,
-            DateTime.UtcNow.AddDays(1),
-            1);
+            "test@example.com", "أحمد", "محمد", 500m, DateTime.UtcNow.AddDays(1), 1);
 
         Assert.True(result);
-        Assert.Empty(fakeClient.SentMessages);
+        Assert.Empty(handler.RequestBodies);
     }
 
     [Fact]
-    public async Task SendOtpEmailAsync_WhenSendGridReturns2xx_ReturnsTrue()
+    public async Task SendOtpEmailAsync_WhenBrevoReturns2xx_ReturnsTrue()
     {
-        var (service, fakeClient) = CreateService(useMockInDevelopment: false);
-        fakeClient.StatusCodeToReturn = HttpStatusCode.Accepted;
+        var (service, handler) = CreateService();
 
         var result = await service.SendOtpEmailAsync("user@example.com", "654321");
 
         Assert.True(result);
-        var msg = Assert.Single(fakeClient.SentMessages);
-        Assert.Equal("no-reply@mizanapp.com", msg.From.Email);
-        Assert.Equal("Mizan", msg.From.Name);
-        Assert.NotNull(msg.ReplyTo);
-        Assert.Equal("no-reply@mizanapp.com", msg.ReplyTo.Email);
-        Assert.Equal("Mizan", msg.ReplyTo.Name);
-        Assert.NotNull(msg.Contents);
-        var plainContent = msg.Contents.FirstOrDefault(c => c.Type == "text/plain")?.Value;
-        var htmlContent = msg.Contents.FirstOrDefault(c => c.Type == "text/html")?.Value;
-        Assert.Contains("654321", plainContent);
-        Assert.Contains("الزقازيق، الشرقية، مصر", plainContent);
-        Assert.Contains("هذه رسالة تلقائية من تطبيق ميزان", plainContent);
-        Assert.Contains("654321", htmlContent);
-        Assert.Contains("الزقازيق، الشرقية، مصر", htmlContent);
-        Assert.Contains("هذه رسالة تلقائية من تطبيق ميزان", htmlContent);
+        var json = handler.LastJson();
+        Assert.Equal("no-reply@mizanapp.com", json.GetProperty("sender").GetProperty("email").GetString());
+        Assert.Contains("654321", json.GetProperty("textContent").GetString());
+        Assert.Contains("654321", json.GetProperty("htmlContent").GetString());
     }
 
     [Fact]
-    public async Task SendOtpEmailAsync_WhenSendGridReturnsNon2xx_ReturnsFalseWithoutThrowing()
+    public async Task SendOtpEmailAsync_WhenBrevoReturnsNon2xx_ReturnsFalseWithoutThrowing()
     {
-        var (service, fakeClient) = CreateService(useMockInDevelopment: false);
-        fakeClient.StatusCodeToReturn = HttpStatusCode.Unauthorized;
-        fakeClient.ResponseBody = "{\"errors\":[{\"message\":\"The provided authorization grant is invalid, expired, or revoked\"}]}";
+        var (service, handler) = CreateService();
+        handler.StatusCodeToReturn = HttpStatusCode.Unauthorized;
 
         var result = await service.SendOtpEmailAsync("user@example.com", "654321");
 
         Assert.False(result);
-        Assert.Single(fakeClient.SentMessages);
+        Assert.Single(handler.RequestBodies);
     }
 
     [Fact]
     public async Task SendOtpEmailAsync_WhenNetworkExceptionOccurs_ReturnsFalseWithoutThrowing()
     {
-        var (service, fakeClient) = CreateService(useMockInDevelopment: false);
-        fakeClient.ExceptionToThrow = new HttpRequestException("DNS resolution failed");
+        var (service, handler) = CreateService();
+        handler.ExceptionToThrow = new HttpRequestException("DNS resolution failed");
 
         var result = await service.SendOtpEmailAsync("user@example.com", "654321");
 
@@ -160,75 +136,71 @@ public class EmailServiceTests
     }
 
     [Fact]
-    public async Task SendInstallmentReminderEmailAsync_WhenSendGridReturns2xx_ReturnsTrue()
+    public async Task SendInstallmentReminderEmailAsync_SubjectHasContactAndAmount_BodyHasNextStep()
     {
-        var (service, fakeClient) = CreateService(useMockInDevelopment: false);
-        fakeClient.StatusCodeToReturn = HttpStatusCode.OK;
+        var (service, handler) = CreateService();
+        var dueDate = DateTime.UtcNow.AddDays(2);
 
         var result = await service.SendInstallmentReminderEmailAsync(
-            "user@example.com",
-            "علي",
-            "خالد",
-            1200m,
-            DateTime.UtcNow.AddDays(2),
-            2);
+            "user@example.com", "علي", "خالد", 1200m, dueDate, 2);
 
         Assert.True(result);
-        var msg = Assert.Single(fakeClient.SentMessages);
-        Assert.NotNull(msg.Personalizations);
-        Assert.Equal("تذكير: موعد استحقاق قسط بقيمة 1,200.00 — تطبيق ميزان", msg.Personalizations[0]?.Subject);
-        Assert.Equal("no-reply@mizanapp.com", msg.From.Email);
-        Assert.Equal("Mizan", msg.From.Name);
-        Assert.NotNull(msg.ReplyTo);
-        Assert.Equal("no-reply@mizanapp.com", msg.ReplyTo.Email);
-        Assert.Equal("Mizan", msg.ReplyTo.Name);
-        Assert.NotNull(msg.Contents);
-        var plainContent = msg.Contents.FirstOrDefault(c => c.Type == "text/plain")?.Value;
-        var htmlContent = msg.Contents.FirstOrDefault(c => c.Type == "text/html")?.Value;
-        Assert.Contains("1,200.00", plainContent);
-        Assert.Contains("علي", plainContent);
-        Assert.Contains("خالد", plainContent);
-        Assert.Contains("الزقازيق، الشرقية، مصر", plainContent);
-        Assert.Contains("هذه رسالة تلقائية من تطبيق ميزان", plainContent);
-        Assert.Contains("1,200.00", htmlContent);
-        Assert.Contains("علي", htmlContent);
-        Assert.Contains("خالد", htmlContent);
-        Assert.Contains("الزقازيق، الشرقية، مصر", htmlContent);
-        Assert.Contains("هذه رسالة تلقائية من تطبيق ميزان", htmlContent);
+        var json = handler.LastJson();
+        Assert.Equal(
+            "خالد عنده قسط 1,200 جنيه بعد يومين — ميزان",
+            json.GetProperty("subject").GetString());
+
+        var plain = json.GetProperty("textContent").GetString();
+        var html = json.GetProperty("htmlContent").GetString();
+        Assert.Contains("1,200 جنيه", plain);
+        Assert.Contains("ابعت تذكير واتساب لخالد", plain);
+        Assert.Contains("1,200 جنيه", html);
+        Assert.DoesNotContain(dueDate.ToString("yyyy-MM-dd"), plain);
+        Assert.DoesNotContain("للطرف", plain);
     }
 
     [Fact]
-    public async Task SendInstallmentReminderEmailAsync_WhenSendGridReturnsNon2xx_ReturnsFalseWithoutThrowing()
+    public async Task SendInstallmentReminderToContactEmailAsync_SubjectAndBodyAreRespectfulWithConfirmationStep()
     {
-        var (service, fakeClient) = CreateService(useMockInDevelopment: false);
-        fakeClient.StatusCodeToReturn = HttpStatusCode.InternalServerError;
-        fakeClient.ResponseBody = "{\"errors\":[{\"message\":\"SendGrid service error\"}]}";
+        var (service, handler) = CreateService();
+        var dueDate = DateTime.UtcNow.AddDays(-3);
+
+        var result = await service.SendInstallmentReminderToContactEmailAsync(
+            "contact@example.com", "خالد", "محل النور", 1500m, dueDate, -3);
+
+        Assert.True(result);
+        var json = handler.LastJson();
+        Assert.Equal(
+            "قسطك لمحل النور 1,500 جنيه متأخر 3 أيام — ميزان",
+            json.GetProperty("subject").GetString());
+
+        var plain = json.GetProperty("textContent").GetString();
+        Assert.Contains("مرحباً خالد", plain);
+        Assert.Contains("تأكيد الدفع", plain);
+        Assert.DoesNotContain(dueDate.ToString("yyyy-MM-dd"), plain);
+    }
+
+    [Fact]
+    public async Task SendInstallmentReminderEmailAsync_WhenBrevoReturnsNon2xx_ReturnsFalseWithoutThrowing()
+    {
+        var (service, handler) = CreateService();
+        handler.StatusCodeToReturn = HttpStatusCode.InternalServerError;
 
         var result = await service.SendInstallmentReminderEmailAsync(
-            "user@example.com",
-            "علي",
-            "خالد",
-            1200m,
-            DateTime.UtcNow.AddDays(2),
-            2);
+            "user@example.com", "علي", "خالد", 1200m, DateTime.UtcNow.AddDays(2), 2);
 
         Assert.False(result);
-        Assert.Single(fakeClient.SentMessages);
+        Assert.Single(handler.RequestBodies);
     }
 
     [Fact]
     public async Task SendInstallmentReminderEmailAsync_WhenNetworkExceptionOccurs_ReturnsFalseWithoutThrowing()
     {
-        var (service, fakeClient) = CreateService(useMockInDevelopment: false);
-        fakeClient.ExceptionToThrow = new TaskCanceledException("Connection timeout");
+        var (service, handler) = CreateService();
+        handler.ExceptionToThrow = new TaskCanceledException("Connection timeout");
 
         var result = await service.SendInstallmentReminderEmailAsync(
-            "user@example.com",
-            "علي",
-            "خالد",
-            1200m,
-            DateTime.UtcNow,
-            0);
+            "user@example.com", "علي", "خالد", 1200m, DateTime.UtcNow, 0);
 
         Assert.False(result);
     }
@@ -245,17 +217,12 @@ public class EmailServiceTests
     [Fact]
     public async Task SendInstallmentReminderEmailAsync_WhenEmailIsEmpty_ReturnsFalse()
     {
-        var (service, fakeClient) = CreateService();
+        var (service, handler) = CreateService();
 
         var result = await service.SendInstallmentReminderEmailAsync(
-            "",
-            "علي",
-            "خالد",
-            1200m,
-            DateTime.UtcNow,
-            0);
+            "", "علي", "خالد", 1200m, DateTime.UtcNow, 0);
 
         Assert.False(result);
-        Assert.Empty(fakeClient.SentMessages);
+        Assert.Empty(handler.RequestBodies);
     }
 }

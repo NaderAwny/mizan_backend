@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Mizan.Application.DTOs.WhatsApp;
 using Mizan.Application.Interfaces;
+using Mizan.Core.Text;
 
 namespace Mizan.Infrastructure.Services.WhatsApp;
 
@@ -66,8 +67,10 @@ public class WhatsAppCloudApiSender : IWhatsAppSender
                         parameters = new object[]
                         {
                             new { type = "text", text = message.ContactName },
-                            new { type = "text", text = message.Amount.ToString("G29") },
-                            new { type = "text", text = message.DueDateLocal.ToString("yyyy-MM-dd") }
+                            // المبلغ رقم منسق بفواصل آلاف بس، لأن نص القالب المعتمد
+                            // بيضيف «جنيه» بعد المتغير (شوف docs/WHATSAPP_API_SETUP.md).
+                            new { type = "text", text = NotificationText.Amount(message.Amount) },
+                            new { type = "text", text = NotificationText.ArabicDate(message.DueDateLocal) }
                         }
                     }
                 }

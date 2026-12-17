@@ -1,5 +1,7 @@
 using Mizan.Core.Enums;
 using Mizan.Core.Exceptions;
+using Mizan.Core.Text;
+using Mizan.Core.Time;
 
 namespace Mizan.Core.Entities;
 
@@ -39,25 +41,26 @@ public class Notification
         string title;
         string message;
 
-        string formattedAmount = amount.ToString("G29"); // Clean decimal format without trailing zeros
+        string money = NotificationText.Money(amount);
+        string dueArabic = NotificationText.ArabicDate(EgyptTime.ToLocalDate(dueDate));
 
         if (daysUntilDue > 0)
         {
-            title = "تذكير بقسط مستحق قريباً";
-            string dayText = daysUntilDue == 1 ? "يوم واحد" : daysUntilDue == 2 ? "يومين" : $"{daysUntilDue} أيام";
-            message = $"قسط بقيمة {formattedAmount} مستحق خلال {dayText} للطرف {contactName} (تاريخ الاستحقاق: {dueDate:yyyy-MM-dd})";
+            title = $"{contactName} عنده قسط {money} {NotificationText.InDays(daysUntilDue)}";
+            message = $"الاستحقاق {dueArabic}. ابعت تذكير واتساب لـ{contactName} عشان يجهز الدفع على المعاد.";
         }
         else if (daysUntilDue < 0)
         {
-            int n = Math.Abs(daysUntilDue);
-            title = "قسط متأخر";
-            string dayText = n == 1 ? "يوم واحد" : n == 2 ? "يومين" : $"{n} أيام";
-            message = $"قسط بقيمة {formattedAmount} متأخر منذ {dayText} للطرف {contactName} (تاريخ الاستحقاق: {dueDate:yyyy-MM-dd})";
+            int overdueDays = Math.Abs(daysUntilDue);
+            title = overdueDays == 1
+                ? $"{contactName} متأخر من امبارح عن {money}"
+                : $"{contactName} متأخر {NotificationText.Days(overdueDays)} عن {money}";
+            message = $"كان مستحق {dueArabic} ولسه ما اتدفعش. ابعت تذكير واتساب لـ{contactName} النهاردة، ولو رد عليك سجّل اللي اتفقتوا عليه.";
         }
         else
         {
-            title = "تذكير بقسط مستحق اليوم";
-            message = $"قسط بقيمة {formattedAmount} مستحق اليوم للطرف {contactName}";
+            title = $"{contactName} عنده قسط {money} النهاردة";
+            message = $"الاستحقاق النهاردة {dueArabic}. ابعت تذكير واتساب لـ{contactName} من قائمة تذكيرات النهاردة، وسجّل الدفع أول ما يوصلك.";
         }
 
         return new Notification
@@ -89,11 +92,10 @@ public class Notification
         if (periodicReportId == Guid.Empty)
             throw new DomainException("معرف التقرير الدوري غير صالح");
 
-        string formattedSales = totalSales.ToString("G29");
-        string formattedPurchases = totalPurchases.ToString("G29");
-
-        string title = $"التقرير الدوري #{batchNumber} جاهز";
-        string message = $"تم إصدار التقرير الدوري للدفعة #{batchNumber} ({transactionCount} عمليات: مبيعات {formattedSales}، مشتريات {formattedPurchases}). يمكنك تحميل التقرير ومراجعته الآن.";
+        string title = $"تقريرك الدوري #{batchNumber} جاهز: مبيعات {NotificationText.Money(totalSales)}";
+        string message = $"التقرير بيغطي {NotificationText.Counted(transactionCount, "عملية واحدة", "عمليتين", "عمليات", "عملية")}: " +
+                         $"مبيعات {NotificationText.Money(totalSales)} ومشتريات {NotificationText.Money(totalPurchases)}. " +
+                         "افتح التقرير وراجع العمليات دي وانت مطمن إنها متسجلة.";
 
         return new Notification
         {
@@ -121,17 +123,30 @@ public class Notification
         if (ownerUserId == Guid.Empty)
             throw new DomainException("معرف المستخدم غير صالح");
 
-        var daysLabel = dueDate.Date == DateTime.UtcNow.Date
-            ? "اليوم"
-            : $"في {dueDate:yyyy/MM/dd}";
+        var dueLocal = EgyptTime.ToLocalDate(dueDate);
+        int daysUntilDue = (dueLocal - EgyptTime.TodayLocal()).Days;
+        string money = NotificationText.Money(amount);
+        string dueArabic = NotificationText.ArabicDate(dueLocal);
+
+        string title = daysUntilDue switch
+        {
+            > 0 => $"قسطك لـ{shopOwnerName} {money} {NotificationText.InDays(daysUntilDue)}",
+            0 => $"قسطك لـ{shopOwnerName} {money} النهاردة",
+            -1 => $"قسطك لـ{shopOwnerName} {money} متأخر من امبارح",
+            _ => $"قسطك لـ{shopOwnerName} {money} متأخر {NotificationText.Days(Math.Abs(daysUntilDue))}"
+        };
+
+        string message = daysUntilDue >= 0
+            ? $"أهلاً بيك، ده تذكير إن قسطك مستحق {dueArabic}. لو دفعت خلاص تجاهل الرسالة، ولو لسه نسّق الدفع مع {shopOwnerName} وابعتلهم تأكيد الدفع."
+            : $"أهلاً بيك، قسطك كان مستحق {dueArabic} ولسه ظاهر عندنا إنه ما اتدفعش. لو دفعت خلاص ابعت تأكيد الدفع لـ{shopOwnerName}، ولو فيه أي ظرف كلّمهم عشان ترتبوا السداد.";
 
         return new Notification
         {
             Id = Guid.NewGuid(),
             OwnerUserId = ownerUserId,
             Type = NotificationType.InstallmentReminderToContact,
-            Title = "تذكير بموعد القسط",
-            Message = $"خلي بالك، {shopOwnerName} هيجي يحصّل منك قسط بقيمة {amount:N2} جنيه {daysLabel}.",
+            Title = title,
+            Message = message,
             TransactionId = transactionId,
             InstallmentId = installmentId,
             PeriodicReportId = null,
@@ -142,7 +157,8 @@ public class Notification
 
     public static Notification CreateMorningBriefing(
         Guid ownerUserId,
-        string message)
+        string message,
+        string? title = null)
     {
         if (ownerUserId == Guid.Empty)
             throw new DomainException("معرف المستخدم غير صالح");
@@ -155,7 +171,7 @@ public class Notification
             Id = Guid.NewGuid(),
             OwnerUserId = ownerUserId,
             Type = NotificationType.MorningBriefing,
-            Title = "ملخص ميزان الصباحي",
+            Title = string.IsNullOrWhiteSpace(title) ? "ملخص ميزان الصباحي" : title.Trim(),
             Message = message.Trim(),
             TransactionId = null,
             InstallmentId = null,
@@ -171,7 +187,9 @@ public class Notification
         Guid? transactionId,
         Guid? installmentId,
         string contactName,
-        string replyText)
+        string replyText,
+        decimal? amount = null,
+        bool isOptOut = false)
     {
         if (ownerUserId == Guid.Empty)
             throw new DomainException("معرف المستخدم غير صالح");
@@ -185,8 +203,14 @@ public class Notification
             Id = Guid.NewGuid(),
             OwnerUserId = ownerUserId,
             Type = NotificationType.WhatsAppReply,
-            Title = "رد على تذكير واتساب",
-            Message = $"{contactName} رد على تذكير القسط: \"{processedReply}\". راجع وسجّل الدفع يدوياً لو تم فعلاً.",
+            Title = isOptOut
+                ? $"{contactName} طلب إيقاف رسائل واتساب"
+                : amount.HasValue
+                    ? $"{contactName} رد على تذكير قسط {NotificationText.Money(amount.Value)}"
+                    : $"{contactName} رد على تذكير القسط",
+            Message = isOptOut
+                ? $"قال: \"{processedReply}\". وقفنا التذكيرات المنتظرة ليه؛ ما تبعتلوش تذكيرات واتساب تاني إلا لو هو طلب يرجعها."
+                : $"قال: \"{processedReply}\". الدفع ما اتسجلش تلقائياً؛ راجع كلامه وسجّل الدفع بنفسك لو تم فعلاً.",
             TransactionId = transactionId,
             InstallmentId = installmentId,
             PeriodicReportId = null,

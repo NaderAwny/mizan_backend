@@ -127,7 +127,8 @@ public class ReminderScanner : IReminderScanner
 
                 if (log == null)
                 {
-                    string contactName = contact?.Name ?? "طرف غير محدد";
+                    string contactName = contact?.Name
+                        ?? (string.IsNullOrWhiteSpace(transaction.PartyName) ? "عميل" : transaction.PartyName);
                     var notification = Notification.CreateInstallmentReminder(
                         transaction.OwnerUserId,
                         transaction.Id,
@@ -176,7 +177,8 @@ public class ReminderScanner : IReminderScanner
                 var contact = transaction.Contact;
                 var contactEmailApplicable = !string.IsNullOrWhiteSpace(contact?.ContactEmail);
                 var daysUntilDue = item.DaysUntilDue;
-                string contactName = contact?.Name ?? "طرف غير محدد";
+                string contactName = contact?.Name
+                        ?? (string.IsNullOrWhiteSpace(transaction.PartyName) ? "عميل" : transaction.PartyName);
                 string recipientName = $"{owner.FirstName} {owner.LastName}".Trim();
                 if (string.IsNullOrWhiteSpace(recipientName))
                     recipientName = owner.Email;

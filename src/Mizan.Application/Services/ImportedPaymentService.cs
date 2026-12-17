@@ -7,6 +7,7 @@ using Mizan.Core.Entities;
 using Mizan.Core.Enums;
 using Mizan.Core.Exceptions;
 using Mizan.Core.Interfaces;
+using Mizan.Core.Text;
 using Mizan.Core.Time;
 
 namespace Mizan.Application.Services;
@@ -351,8 +352,8 @@ public class ImportedPaymentService : IImportedPaymentService
             response.SuggestedInstallmentId = installment.Id;
             var dueLocalDate = EgyptTime.ToLocalDate(installment.DueDate);
             response.SuggestionReason = dueLocalDate < today
-                ? $"{contactReason}، والمبلغ مطابق لقسط متأخر مستحق {dueLocalDate:yyyy-MM-dd}"
-                : $"{contactReason}، والمبلغ مطابق لقسط مستحق {dueLocalDate:yyyy-MM-dd}";
+                ? $"{contactReason}، والمبلغ مطابق لقسط متأخر كان مستحق {NotificationText.ArabicDate(dueLocalDate, today)}"
+                : $"{contactReason}، والمبلغ مطابق لقسط مستحق {NotificationText.RelativeDate(dueLocalDate, today)} ({NotificationText.ArabicDate(dueLocalDate, today)})";
         }
 
         return response;

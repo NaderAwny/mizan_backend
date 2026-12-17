@@ -4,6 +4,7 @@ using Mizan.Core.Entities;
 using Mizan.Core.Enums;
 using Mizan.Core.Exceptions;
 using Mizan.Core.Interfaces;
+using Mizan.Core.Text;
 using Mizan.Core.Time;
 
 namespace Mizan.Application.Services;
@@ -191,22 +192,34 @@ public class ReminderQueueService : IReminderQueueService
         return StageEscalated;
     }
 
-    /// <summary>نص رسالة التذكير الودي لكل مرحلة — يُستخدم في القناة اليدوية والتلقائية بنفس الصيغة.</summary>
+    /// <summary>
+    /// نص رسالة التذكير للعميل لكل مرحلة — يُستخدم في القناة اليدوية والتلقائية بنفس الصيغة.
+    /// محترمة ومن غير تهديد أو تسويق (Utility): مبلغ منسق، تاريخ عربي،
+    /// خطوة دفع واضحة، وطلب تأكيد الدفع بعد السداد.
+    /// </summary>
     public static string BuildMessage(string contactName, decimal amount, DateTime dueDateLocal, string stage)
     {
-        string formattedAmount = amount.ToString("G29");
-        string formattedDate = dueDateLocal.ToString("yyyy-MM-dd");
+        string money = NotificationText.Money(amount);
+        string dueArabic = NotificationText.ArabicDate(dueDateLocal);
+        int daysUntilDue = (dueDateLocal.Date - EgyptTime.TodayLocal()).Days;
+        int overdueDays = Math.Abs(Math.Min(daysUntilDue, 0));
 
         return stage switch
         {
             StageUpcoming =>
-                $"أهلاً {contactName}، بنفكرك إن قسطك بقيمة {formattedAmount} جنيه مستحق يوم {formattedDate}. تقدر تدفع كاش أو تحويل، وشكراً لتعاملك معانا.",
+                $"أهلاً {contactName}، بنفكرك إن قسطك {money} مستحق {NotificationText.InDays(daysUntilDue)} ({dueArabic}). " +
+                "تقدر تدفع كاش أو تحويل، وبعد الدفع ابعتلنا تأكيد هنا عشان نسجله. شكراً ليك.",
             StageDueToday =>
-                $"أهلاً {contactName}، قسطك بقيمة {formattedAmount} جنيه مستحق النهاردة {formattedDate}. تقدر تدفع كاش أو تحويل، وشكراً لتعاملك معانا.",
+                $"أهلاً {contactName}، قسطك {money} مستحق النهاردة ({dueArabic}). " +
+                "تقدر تدفع كاش أو تحويل، وبعد الدفع ابعتلنا تأكيد هنا عشان نسجله. شكراً ليك.",
             StageOverdue =>
-                $"أهلاً {contactName}، قسطك بقيمة {formattedAmount} جنيه كان مستحق يوم {formattedDate} ولسه ما اتدفعش. ياريت تسدده في أقرب وقت، ولو فيه أي ظرف كلمنا.",
+                $"أهلاً {contactName}، قسطك {money} كان مستحق {dueArabic}" +
+                (overdueDays > 0 ? $" ومتأخر {NotificationText.Days(overdueDays)}" : string.Empty) +
+                " ولسه ظاهر عندنا إنه ما اتدفعش. لو دفعت خلاص ابعتلنا تأكيد الدفع، ولو لسه ياريت تسدده كاش أو تحويل في أقرب وقت، ولو فيه أي ظرف كلمنا نرتبها مع بعض.",
             _ =>
-                $"أهلاً {contactName}، قسطك بقيمة {formattedAmount} جنيه متأخر من يوم {formattedDate}. ياريت تتواصل معانا النهاردة عشان نرتب السداد."
+                $"أهلاً {contactName}، قسطك {money} كان مستحق {dueArabic}" +
+                (overdueDays > 0 ? $" ومتأخر {NotificationText.Days(overdueDays)}" : string.Empty) +
+                ". لو دفعت خلاص ابعتلنا تأكيد الدفع عشان نحدّث حسابك، ولو لسه ياريت تتواصل معانا النهاردة عشان نرتب السداد بما يناسبك."
         };
     }
 
@@ -216,6 +229,10 @@ public class ReminderQueueService : IReminderQueueService
         var installment = reminder.Installment!;
         var phoneNumber = contact.PhoneNumber!;
         var dueDateLocal = EgyptTime.ToLocalDate(installment.DueDate);
+
+        // النص يتولد من جديد عند العرض عشان أي تذكير منتظر من قبل
+        // ياخد الصياغة والمبلغ والتاريخ الحاليين بدل نص قديم محفوظ.
+        var messageText = BuildMessage(contact.Name, installment.Amount, dueDateLocal, reminder.Stage);
 
         return new ReminderQueueItemResponse
         {
@@ -231,8 +248,8 @@ public class ReminderQueueService : IReminderQueueService
             Stage = reminder.Stage,
             Channel = reminder.Channel,
             Status = reminder.Status,
-            MessageText = reminder.MessageText,
-            WhatsAppUrl = BuildWhatsAppUrl(phoneNumber, reminder.MessageText),
+            MessageText = messageText,
+            WhatsAppUrl = BuildWhatsAppUrl(phoneNumber, messageText),
             QueuedAt = DateTime.SpecifyKind(reminder.QueuedAt, DateTimeKind.Utc)
         };
     }

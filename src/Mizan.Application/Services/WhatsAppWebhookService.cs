@@ -215,7 +215,7 @@ public class WhatsAppWebhookService : IWhatsAppWebhookService
 
             if (!alreadyReplied)
             {
-                ownerNotifications.Add(await CreateOwnerNotificationAsync(reminder, text, cancellationToken));
+                ownerNotifications.Add(await CreateOwnerNotificationAsync(reminder, text, cancellationToken, isOptOut: true));
             }
             return (true, true);
         }
@@ -245,14 +245,17 @@ public class WhatsAppWebhookService : IWhatsAppWebhookService
     private async Task<Notification> CreateOwnerNotificationAsync(
         OutboundReminder reminder,
         string replyText,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool isOptOut = false)
     {
         var notification = Notification.CreateWhatsAppReply(
             ownerUserId: reminder.OwnerUserId,
             transactionId: reminder.Installment?.TransactionId,
             installmentId: reminder.InstallmentId,
             contactName: reminder.Contact?.Name ?? "عميل",
-            replyText: replyText);
+            replyText: replyText,
+            amount: reminder.Installment?.Amount,
+            isOptOut: isOptOut);
 
         await _unitOfWork.Notifications.AddAsync(notification, cancellationToken);
         return notification;
