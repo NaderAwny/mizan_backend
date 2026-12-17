@@ -90,7 +90,8 @@ public class AssistantServiceTests
     public static (AssistantService Service, MizanDbContext Db, FakeGeminiClient Gemini, FakeReminderScanner Scanner) CreateService(
         INotificationService? notificationService = null,
         IContactService? contactService = null,
-        IVoiceNoteService? voiceNoteService = null)
+        IVoiceNoteService? voiceNoteService = null,
+        int dailyCommandLimit = 100)
     {
         var db = CreateDb();
         var uow = new UnitOfWork(db);
@@ -115,7 +116,8 @@ public class AssistantServiceTests
             PendingActionRetentionMinutes = 10,
             MaxHistoryMessages = 6,
             MaxAmount = 10_000_000,
-            MaxTextLength = 500
+            MaxTextLength = 500,
+            DailyCommandLimit = dailyCommandLimit
         });
         var assistantLogger = NullLogger<AssistantService>.Instance;
 

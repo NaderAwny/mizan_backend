@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Mizan.Core.Entities;
+using Mizan.Core.Enums;
 using Mizan.Core.Interfaces;
 
 namespace Mizan.Infrastructure.Persistence.Repositories;
@@ -68,5 +69,16 @@ public class NotificationRepository : INotificationRepository
         {
             notification.MarkAsRead();
         }
+    }
+
+    public async Task<bool> ExistsByTypeSinceAsync(
+        Guid ownerUserId,
+        NotificationType type,
+        DateTime sinceUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbSet.AnyAsync(
+            n => n.OwnerUserId == ownerUserId && n.Type == type && n.CreatedAt >= sinceUtc,
+            cancellationToken);
     }
 }

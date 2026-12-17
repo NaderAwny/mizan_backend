@@ -14,6 +14,8 @@ public class Transaction
     public TransactionType OperationType => Type;
     public decimal Amount { get; private set; }
     public PaymentMethod PaymentMethod { get; private set; } = PaymentMethod.Cash;
+    public TransactionSource Source { get; private set; } = TransactionSource.Manual;
+    public string? ExternalReference { get; private set; }
     public DateTime TransactionDate { get; private set; }
     public DateTime OperationDate => TransactionDate;
     public bool IsInstallment { get; private set; }
@@ -45,7 +47,9 @@ public class Transaction
         InstallmentPlanMode? installmentPlanMode = null,
         Guid? shopId = null,
         string? partyName = null,
-        PaymentMethod paymentMethod = PaymentMethod.Cash)
+        PaymentMethod paymentMethod = PaymentMethod.Cash,
+        TransactionSource source = TransactionSource.Manual,
+        string? externalReference = null)
     {
         if (amount <= 0)
             throw new DomainException("Amount must be greater than zero");
@@ -85,6 +89,14 @@ public class Transaction
         if (isInstallment && installmentPlanMode == null)
             throw new DomainException("Installment plan mode is required for installment transactions");
 
+        string? processedExternalReference = null;
+        if (!string.IsNullOrWhiteSpace(externalReference))
+        {
+            processedExternalReference = externalReference.Trim();
+            if (processedExternalReference.Length > 100)
+                throw new DomainException("External reference must not exceed 100 characters");
+        }
+
         var now = DateTime.UtcNow;
 
         return new Transaction
@@ -97,6 +109,8 @@ public class Transaction
             Type = type,
             Amount = amount,
             PaymentMethod = paymentMethod,
+            Source = source,
+            ExternalReference = processedExternalReference,
             TransactionDate = transactionDate,
             IsInstallment = isInstallment,
             InstallmentPlanMode = isInstallment ? installmentPlanMode : null,

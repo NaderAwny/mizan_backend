@@ -14,6 +14,9 @@ public interface IUnitOfWork : IDisposable
     IPeriodicReportRepository PeriodicReports { get; }
     IVoiceNoteRepository VoiceNotes { get; }
     IDeviceTokenRepository DeviceTokens { get; }
+    IOutboundReminderRepository OutboundReminders { get; }
+    IAssistantActionLogRepository AssistantActionLogs { get; }
+    IImportedPaymentEventRepository ImportedPaymentEvents { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(CancellationToken cancellationToken = default);

@@ -9,6 +9,8 @@ public class ContactTransactionsResponse
     public string? PhoneNumber { get; set; }
     public string? ContactEmail { get; set; }
     public bool IsVip { get; set; }
+    public bool WhatsAppOptIn { get; set; }
+    public DateTime? WhatsAppOptInAt { get; set; }
     public IReadOnlyList<TransactionResponse> Transactions { get; set; } = new List<TransactionResponse>();
     public int TotalTransactions { get; set; }
     public decimal TotalAmount { get; set; }

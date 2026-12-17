@@ -54,6 +54,40 @@ public class InstallmentRepository : IInstallmentRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Installment>> GetPaidByPaidRangeAsync(
+        DateTime startUtc,
+        DateTime endUtcExclusive,
+        Guid? ownerUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbSet
+            .Include(i => i.Transaction)
+            .Where(i => i.Status == InstallmentStatus.Paid
+                     && i.PaidAt != null
+                     && i.PaidAt >= startUtc
+                     && i.PaidAt < endUtcExclusive
+                     && i.Transaction != null
+                     && i.Transaction.IsActive
+                     && (ownerUserId == null || i.Transaction.OwnerUserId == ownerUserId.Value))
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Installment>> GetByOwnerAsync(
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbSet
+            .Include(i => i.Transaction)
+                .ThenInclude(t => t!.Contact)
+            .Where(i => i.Transaction != null
+                     && i.Transaction.IsActive
+                     && i.Transaction.OwnerUserId == ownerUserId
+                     && i.Status != InstallmentStatus.Voided)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddRangeAsync(IEnumerable<Installment> installments, CancellationToken cancellationToken = default)
     {
         await _dbSet.AddRangeAsync(installments, cancellationToken);

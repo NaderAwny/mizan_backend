@@ -256,7 +256,9 @@ public class TransactionService : ITransactionService
                 request.InstallmentPlanMode,
                 shopId: effectiveShopId,
                 partyName: partyName,
-                paymentMethod: request.PaymentMethod);
+                paymentMethod: request.PaymentMethod,
+                source: request.Source,
+                externalReference: request.ExternalReference);
         }
         catch (DomainException ex)
         {

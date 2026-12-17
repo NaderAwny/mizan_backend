@@ -540,6 +540,10 @@ public partial class AssistantService
         PaymentMethod.Cash => "كاش",
         PaymentMethod.BankTransfer => "تحويل",
         PaymentMethod.Deferred => "آجل",
+        PaymentMethod.VodafoneCash => "فودافون كاش",
+        PaymentMethod.InstaPay => "إنستاباي",
+        PaymentMethod.Card => "بطاقة",
+        PaymentMethod.Wallet => "محفظة إلكترونية",
         _ => p.ToString()
     };
 

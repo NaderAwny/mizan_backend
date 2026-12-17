@@ -8,6 +8,8 @@ public class ContactResponse
     public string? Notes { get; set; }
     public bool IsVip { get; set; }
     public string? ContactEmail { get; set; }
+    public bool WhatsAppOptIn { get; set; }
+    public DateTime? WhatsAppOptInAt { get; set; }
     public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

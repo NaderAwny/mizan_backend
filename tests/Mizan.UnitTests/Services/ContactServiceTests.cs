@@ -358,4 +358,58 @@ public class ContactServiceTests
         Assert.Equal("vip@example.com", response.ContactEmail);
         Assert.Equal("Contact Name Updated", response.Name);
     }
+
+    // ── WhatsApp opt-in ──────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task SetWhatsAppOptIn_ForOwner_TogglesAndExposesInDtos()
+    {
+        var (service, db) = CreateService();
+        var ownerId = Guid.NewGuid();
+        var contact = Contact.Create(ownerId, "Ahmed Mohamed", "01012345678", null);
+        db.Set<Contact>().Add(contact);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var optedIn = await service.SetWhatsAppOptInAsync(ownerId, contact.Id, true);
+
+        Assert.Equal(contact.Id, optedIn.Id);
+        Assert.True(optedIn.WhatsAppOptIn);
+        Assert.NotNull(optedIn.WhatsAppOptInAt);
+
+        var byId = await service.GetByIdAsync(ownerId, contact.Id);
+        Assert.True(byId.WhatsAppOptIn);
+        Assert.NotNull(byId.WhatsAppOptInAt);
+
+        var paged = await service.GetPagedAsync(ownerId, 1, 10, null);
+        Assert.True(Assert.Single(paged.Items).WhatsAppOptIn);
+
+        var profile = await service.GetContactTransactionsAsync(ownerId, contact.Id);
+        Assert.True(profile.WhatsAppOptIn);
+        Assert.NotNull(profile.WhatsAppOptInAt);
+
+        var optedOut = await service.SetWhatsAppOptInAsync(ownerId, contact.Id, false);
+        Assert.False(optedOut.WhatsAppOptIn);
+        Assert.Null(optedOut.WhatsAppOptInAt);
+    }
+
+    [Fact]
+    public async Task SetWhatsAppOptIn_ForAnotherUsersContact_ShouldReturnNotFound_AndNotChange()
+    {
+        var (service, db) = CreateService();
+        var user1 = Guid.NewGuid();
+        var user2 = Guid.NewGuid();
+        var contact = Contact.Create(user1, "Victim Contact", "01012345678", null);
+        db.Set<Contact>().Add(contact);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var ex = await Assert.ThrowsAsync<NotFoundException>(
+            () => service.SetWhatsAppOptInAsync(ownerUserId: user2, contactId: contact.Id, optIn: true));
+        Assert.Contains("Contact not found", ex.Message);
+
+        var unchanged = await service.GetByIdAsync(user1, contact.Id);
+        Assert.False(unchanged.WhatsAppOptIn);
+        Assert.Null(unchanged.WhatsAppOptInAt);
+    }
 }

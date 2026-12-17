@@ -12,4 +12,7 @@ public class AssistantOptions
     public double MinConfidence { get; set; } = 0.5;
     public int RateLimitPerMinute { get; set; } = 20;
     public int MaxTextLength { get; set; } = 500;
+
+    /// <summary>سقف أوامر المساعد اليومي لكل مستخدم (بتوقيت مصر). صفر أو أقل = من غير سقف.</summary>
+    public int DailyCommandLimit { get; set; } = 100;
 }

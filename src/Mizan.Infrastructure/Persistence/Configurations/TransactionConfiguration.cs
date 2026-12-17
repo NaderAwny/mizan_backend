@@ -42,6 +42,16 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
             .HasDefaultValue(Core.Enums.PaymentMethod.Cash)
             .IsRequired();
 
+        builder.Property(t => t.Source)
+            .HasColumnName("source")
+            .HasDefaultValue(Core.Enums.TransactionSource.Manual)
+            .IsRequired();
+
+        builder.Property(t => t.ExternalReference)
+            .HasColumnName("external_reference")
+            .HasMaxLength(100)
+            .IsRequired(false);
+
         builder.Property(t => t.Amount)
             .HasColumnName("amount")
             .HasPrecision(18, 2)

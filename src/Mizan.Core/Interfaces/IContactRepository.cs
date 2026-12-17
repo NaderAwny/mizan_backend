@@ -21,6 +21,11 @@ public interface IContactRepository
         int pageSize,
         CancellationToken cancellationToken = default);
 
+    /// <summary>كل عملاء مالك نشطين مع معاملاتهم (كشف شذوذ ومطابقة ردود واتساب).</summary>
+    Task<IReadOnlyList<Contact>> GetByOwnerAsync(
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default);
+
     Task AddAsync(Contact contact, CancellationToken cancellationToken = default);
 
     void Update(Contact contact);

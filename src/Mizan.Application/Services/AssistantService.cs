@@ -77,20 +77,20 @@ public partial class AssistantService : IAssistantService
     {
         if (string.IsNullOrWhiteSpace(text))
         {
-            return new AssistantResponse
+            return AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
             {
                 Type = "error",
                 Message = "نص الأمر مطلوب."
-            };
+            });
         }
 
         if (text.Length > _options.MaxTextLength)
         {
-            return new AssistantResponse
+            return AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
             {
                 Type = "error",
                 Message = $"طول النص يتجاوز الحد المسموح به ({_options.MaxTextLength} حرف)."
-            };
+            });
         }
 
         // 1. Session Loading / Creation & User Scoping
@@ -123,7 +123,6 @@ public partial class AssistantService : IAssistantService
             session = await _sessionStore.CreateAsync(userId, _options.SessionIdleMinutes, cancellationToken);
         }
 
-        var shopId = await ResolveShopIdAsync(userId, cancellationToken);
         var state = session.GetState();
 
         // Expire pending action if its 5-minute confirmation window passed
@@ -138,6 +137,29 @@ public partial class AssistantService : IAssistantService
         {
             state.PendingAction = null;
         }
+
+        // 1.5 Daily command limit (trial guard) + usage log, before any Gemini call.
+        // Audit/usage logging is best-effort: a logging failure must never break the assistant.
+        if (_options.DailyCommandLimit > 0)
+        {
+            var acceptedToday = await CountAcceptedCommandsTodayAsync(userId, cancellationToken);
+            if (acceptedToday >= _options.DailyCommandLimit)
+            {
+                await LogCommandAsync(userId, session.Id, AssistantLogResult.RateLimited, cancellationToken);
+                var limitResponse = new AssistantResponse
+                {
+                    SessionId = session.Id,
+                    SessionReset = sessionReset,
+                    Type = "error",
+                    Message = $"وصلت للحد اليومي لأوامر يا ميزان ({_options.DailyCommandLimit} أمر). جرّب تاني بكرة، أو كمّل شغلك من شاشات التطبيق عادي."
+                };
+                return await SaveSessionAndReturnAsync(session, state, text, limitResponse, cancellationToken);
+            }
+        }
+
+        await LogCommandAsync(userId, session.Id, AssistantLogResult.Accepted, cancellationToken);
+
+        var shopId = await ResolveShopIdAsync(userId, cancellationToken);
 
         // 2. Prepare Lightweight Context
         var egyptToday = EgyptTime.TodayLocal();
@@ -157,8 +179,15 @@ public partial class AssistantService : IAssistantService
 
         var history = session.GetMessages();
 
-        // 3. Plan with Gemini (tool-calling)
-        var plan = await _geminiClient.PlanAsync(text, assistantContext, history, state, cancellationToken);
+        // 3. Plan: strict local read-only phrases first (no Gemini cost),
+        //    everything else goes to Gemini tool-calling exactly as before.
+        var localParsed = state.PendingAction == null && state.PendingChoice == null
+            ? AssistantLocalCommandParser.TryParse(text)
+            : null;
+
+        var plan = localParsed != null
+            ? new AssistantPlan { Action = localParsed }
+            : await _geminiClient.PlanAsync(text, assistantContext, history, state, cancellationToken);
 
         if (plan.Tools.Count > 0)
         {
@@ -1273,12 +1302,12 @@ public partial class AssistantService : IAssistantService
 
         if (state.PendingAction == null || state.PendingAction.ActionId != actionId)
         {
-            return new AssistantResponse
+            return AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
             {
                 SessionId = session.Id,
                 Type = "error",
                 Message = "العملية المعلّقة غير موجودة أو تم إلغاؤها."
-            };
+            });
         }
 
         var pa = state.PendingAction;
@@ -1293,7 +1322,7 @@ public partial class AssistantService : IAssistantService
                 {
                     var cached = JsonSerializer.Deserialize<AssistantResponse>(pa.ExecutionResultJson, JsonOptions);
                     if (cached != null)
-                        return cached;
+                        return AssistantSpokenTextBuilder.EnsureSpokenText(cached);
                 }
                 catch
                 {
@@ -1301,12 +1330,12 @@ public partial class AssistantService : IAssistantService
                 }
             }
 
-            return new AssistantResponse
+            return AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
             {
                 SessionId = session.Id,
                 Type = "success",
                 Message = "تم تنفيذ هذه العملية مسبقاً بنجاح."
-            };
+            });
         }
 
         // Check expiration (5 minutes)
@@ -1316,22 +1345,22 @@ public partial class AssistantService : IAssistantService
             session.SetState(state);
             await _sessionStore.SaveAsync(session, cancellationToken);
 
-            return new AssistantResponse
+            return AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
             {
                 SessionId = session.Id,
                 Type = "error",
                 Message = "انتهت صلاحية العملية السابقة (تجاوزت 5 دقائق)، يرجى إعادة الطلب."
-            };
+            });
         }
 
         if (pa.Status != PendingActionStatus.AwaitingConfirmation)
         {
-            return new AssistantResponse
+            return AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
             {
                 SessionId = session.Id,
                 Type = "error",
                 Message = "العملية ليست بانتظار التأكيد."
-            };
+            });
         }
 
         // Execute the action via existing domain services!
@@ -1446,13 +1475,16 @@ public partial class AssistantService : IAssistantService
         pa.Executed = true;
         pa.ExecutedAt = DateTime.UtcNow;
 
-        var finalResponse = new AssistantResponse
+        var finalResponse = AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
         {
             SessionId = session.Id,
             Type = "success",
             Message = successMessage,
             Data = responseData
-        };
+        });
+
+        // Audit: safe summary only (intent + confirmation method, no names/phones/amounts).
+        await LogExecutedActionAsync(userId, session.Id, pa, cancellationToken);
 
         pa.ExecutionResultJson = JsonSerializer.Serialize(finalResponse, JsonOptions);
         session.SetState(state);
@@ -1478,12 +1510,12 @@ public partial class AssistantService : IAssistantService
 
         if (state.PendingAction == null || state.PendingAction.ActionId != actionId)
         {
-            return new AssistantResponse
+            return AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
             {
                 SessionId = session.Id,
                 Type = "error",
                 Message = "العملية المعلّقة غير موجودة أو تم إلغاؤها بالفعل."
-            };
+            });
         }
 
         state.PendingAction.Status = PendingActionStatus.Cancelled;
@@ -1494,12 +1526,12 @@ public partial class AssistantService : IAssistantService
 
         await _sessionStore.SaveAsync(session, cancellationToken);
 
-        return new AssistantResponse
+        return AssistantSpokenTextBuilder.EnsureSpokenText(new AssistantResponse
         {
             SessionId = session.Id,
             Type = "cancelled",
             Message = "تم إلغاء العملية بنجاح."
-        };
+        });
     }
 
     public async Task EndSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default)
@@ -1513,6 +1545,70 @@ public partial class AssistantService : IAssistantService
         return shop?.Id ?? userId;
     }
 
+    // ───────────────────────── Audit / usage log (Sprint 2) ─────────────────────────
+    // Best-effort by design: a logging failure is warned, never breaks the assistant.
+    // No command text, contact names, phone numbers, or amounts are stored.
+
+    private async Task<int> CountAcceptedCommandsTodayAsync(Guid userId, CancellationToken ct)
+    {
+        try
+        {
+            var todayLocal = EgyptTime.TodayLocal();
+            var (startUtc, endUtcExclusive) = EgyptTime.LocalDateRangeToUtc(todayLocal, todayLocal);
+            return await _unitOfWork.AssistantActionLogs.CountAcceptedCommandsAsync(
+                userId, startUtc, endUtcExclusive, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Assistant usage count failed for user {UserId}; allowing command", userId);
+            return 0;
+        }
+    }
+
+    private async Task LogCommandAsync(
+        Guid userId,
+        Guid sessionId,
+        AssistantLogResult result,
+        CancellationToken ct)
+    {
+        var log = AssistantActionLog.CreateCommand(userId, sessionId, result);
+        try
+        {
+            await _unitOfWork.AssistantActionLogs.AddAsync(log, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.AssistantActionLogs.Detach(log);
+            _logger.LogWarning(ex, "Assistant command log failed for user {UserId}", userId);
+        }
+    }
+
+    private async Task LogExecutedActionAsync(
+        Guid userId,
+        Guid sessionId,
+        PendingAction pa,
+        CancellationToken ct)
+    {
+        var log = AssistantActionLog.CreateExecutedAction(
+            userId,
+            sessionId,
+            pa.ActionId,
+            pa.Intent.ToString(),
+            $"تم تنفيذ فعل المساعد {pa.Intent} بعد التأكيد.",
+            confirmationMethod: "confirmation_card");
+        try
+        {
+            await _unitOfWork.AssistantActionLogs.AddAsync(log, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _unitOfWork.AssistantActionLogs.Detach(log);
+            _logger.LogWarning(ex, "Assistant audit log failed for user {UserId}, action {ActionId}", userId, pa.ActionId);
+        }
+    }
+
     private async Task<AssistantResponse> SaveSessionAndReturnAsync(
         AssistantSession session,
         SessionState state,
@@ -1520,6 +1616,7 @@ public partial class AssistantService : IAssistantService
         AssistantResponse response,
         CancellationToken ct)
     {
+        AssistantSpokenTextBuilder.EnsureSpokenText(response);
         session.SetState(state);
         session.AppendMessage("user", userText, _options.MaxHistoryMessages);
         session.AppendMessage("assistant", response.Message, _options.MaxHistoryMessages);
@@ -1534,6 +1631,7 @@ public partial class AssistantService : IAssistantService
         string userText,
         AssistantResponse response)
     {
+        AssistantSpokenTextBuilder.EnsureSpokenText(response);
         session.SetState(state);
         session.AppendMessage("user", userText);
         session.AppendMessage("assistant", response.Message);

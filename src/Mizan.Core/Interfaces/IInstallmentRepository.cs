@@ -15,6 +15,17 @@ public interface IInstallmentRepository
         Guid? ownerUserId = null,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Installment>> GetPaidByPaidRangeAsync(
+        DateTime startUtc,
+        DateTime endUtcExclusive,
+        Guid? ownerUserId = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>كل أقساط معاملات مالك نشطة مع المعاملة والعميل (تقرير شهري وكشف شذوذ).</summary>
+    Task<IReadOnlyList<Installment>> GetByOwnerAsync(
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default);
+
     Task AddRangeAsync(IEnumerable<Installment> installments, CancellationToken cancellationToken = default);
 
     void Update(Installment installment);

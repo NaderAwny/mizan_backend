@@ -19,6 +19,11 @@ public class CreateTransactionRequest : IValidatableObject
 
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
 
+    public TransactionSource Source { get; set; } = TransactionSource.Manual;
+
+    [MaxLength(100, ErrorMessage = "الرقم المرجعي يجب ألا يتجاوز 100 حرف")]
+    public string? ExternalReference { get; set; }
+
     [Required]
     public DateTime TransactionDate { get; set; }
 

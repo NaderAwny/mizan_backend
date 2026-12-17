@@ -199,6 +199,9 @@ public class AuthServiceTests
         public IPeriodicReportRepository PeriodicReports => _inner.PeriodicReports;
         public IVoiceNoteRepository VoiceNotes => _inner.VoiceNotes;
         public IDeviceTokenRepository DeviceTokens => _inner.DeviceTokens;
+        public IOutboundReminderRepository OutboundReminders => _inner.OutboundReminders;
+        public IAssistantActionLogRepository AssistantActionLogs => _inner.AssistantActionLogs;
+        public IImportedPaymentEventRepository ImportedPaymentEvents => _inner.ImportedPaymentEvents;
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
@@ -265,6 +268,9 @@ public class AuthServiceTests
         public IPeriodicReportRepository PeriodicReports => _inner.PeriodicReports;
         public IVoiceNoteRepository VoiceNotes => _inner.VoiceNotes;
         public IDeviceTokenRepository DeviceTokens => _inner.DeviceTokens;
+        public IOutboundReminderRepository OutboundReminders => _inner.OutboundReminders;
+        public IAssistantActionLogRepository AssistantActionLogs => _inner.AssistantActionLogs;
+        public IImportedPaymentEventRepository ImportedPaymentEvents => _inner.ImportedPaymentEvents;
 
         public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {

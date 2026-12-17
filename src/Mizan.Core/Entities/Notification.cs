@@ -140,6 +140,61 @@ public class Notification
         };
     }
 
+    public static Notification CreateMorningBriefing(
+        Guid ownerUserId,
+        string message)
+    {
+        if (ownerUserId == Guid.Empty)
+            throw new DomainException("معرف المستخدم غير صالح");
+
+        if (string.IsNullOrWhiteSpace(message))
+            throw new DomainException("نص ملخص الصبح مطلوب");
+
+        return new Notification
+        {
+            Id = Guid.NewGuid(),
+            OwnerUserId = ownerUserId,
+            Type = NotificationType.MorningBriefing,
+            Title = "ملخص ميزان الصباحي",
+            Message = message.Trim(),
+            TransactionId = null,
+            InstallmentId = null,
+            PeriodicReportId = null,
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        };
+    }
+
+    /// <summary>تنبيه داخلي لصاحب المحل إن عميل رد على تذكير واتساب (من غير تسجيل دفع تلقائي).</summary>
+    public static Notification CreateWhatsAppReply(
+        Guid ownerUserId,
+        Guid? transactionId,
+        Guid? installmentId,
+        string contactName,
+        string replyText)
+    {
+        if (ownerUserId == Guid.Empty)
+            throw new DomainException("معرف المستخدم غير صالح");
+
+        var processedReply = (replyText ?? string.Empty).Trim();
+        if (processedReply.Length > 300)
+            processedReply = processedReply.Substring(0, 300);
+
+        return new Notification
+        {
+            Id = Guid.NewGuid(),
+            OwnerUserId = ownerUserId,
+            Type = NotificationType.WhatsAppReply,
+            Title = "رد على تذكير واتساب",
+            Message = $"{contactName} رد على تذكير القسط: \"{processedReply}\". راجع وسجّل الدفع يدوياً لو تم فعلاً.",
+            TransactionId = transactionId,
+            InstallmentId = installmentId,
+            PeriodicReportId = null,
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        };
+    }
+
     public void MarkAsRead()
     {
         IsRead = true;

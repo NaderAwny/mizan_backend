@@ -74,6 +74,16 @@ public class ContactsController : BaseController
         return Success(response, "تم تحديث حالة تمييز العميل بنجاح");
     }
 
+    /// <summary>PATCH /api/contacts/{id}/whatsapp-opt-in — موافقة/إلغاء موافقة العميل على رسايل واتساب التلقائية</summary>
+    [HttpPatch("{id:guid}/whatsapp-opt-in")]
+    public async Task<IActionResult> SetWhatsAppOptIn(
+        Guid id, [FromBody] UpdateWhatsAppOptInRequest request, CancellationToken cancellationToken)
+    {
+        var response = await _contactService.SetWhatsAppOptInAsync(
+            CurrentUserId, id, request.OptIn, cancellationToken);
+        return Success(response, "تم تحديث موافقة واتساب بنجاح");
+    }
+
     /// <summary>PUT /api/contacts/{id} — تعديل طرف</summary>
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateContactRequest request, CancellationToken cancellationToken)

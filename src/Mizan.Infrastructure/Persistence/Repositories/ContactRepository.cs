@@ -82,6 +82,16 @@ public class ContactRepository : IContactRepository
         return (items, totalCount);
     }
 
+    public async Task<IReadOnlyList<Contact>> GetByOwnerAsync(
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbSet
+            .Include(c => c.Transactions)
+            .Where(c => c.OwnerUserId == ownerUserId && c.IsActive)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(Contact contact, CancellationToken cancellationToken = default)
     {
         await _dbSet.AddAsync(contact, cancellationToken);

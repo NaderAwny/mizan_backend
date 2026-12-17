@@ -55,6 +55,7 @@ public class AssistantToolTests
         public Task<ContactResponse> GetByIdAsync(Guid ownerUserId, Guid contactId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<PagedContactResponse> GetPagedAsync(Guid ownerUserId, int page, int pageSize, string? searchTerm, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<ContactResponse> ToggleVipAsync(Guid ownerUserId, Guid contactId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<WhatsAppOptInResponse> SetWhatsAppOptInAsync(Guid ownerUserId, Guid contactId, bool optIn, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<ContactTransactionsResponse> GetContactTransactionsAsync(Guid ownerUserId, Guid contactId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<PagedContactResponse> GetVipContactsAsync(Guid ownerUserId, int page, int pageSize, CancellationToken cancellationToken = default)
         {

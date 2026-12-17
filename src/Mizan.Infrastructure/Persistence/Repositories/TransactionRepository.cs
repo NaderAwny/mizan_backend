@@ -120,6 +120,19 @@ public class TransactionRepository : ITransactionRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Transaction>> GetByOwnerSinceAsync(
+        Guid ownerUserId,
+        DateTime fromUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbSet
+            .Where(t => t.OwnerUserId == ownerUserId
+                     && t.IsActive
+                     && t.TransactionDate >= fromUtc)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(Transaction transaction, CancellationToken cancellationToken = default)
     {
         await _dbSet.AddAsync(transaction, cancellationToken);

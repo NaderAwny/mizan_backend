@@ -22,6 +22,62 @@ namespace Mizan.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Mizan.Core.Entities.AssistantActionLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActionId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("action_id");
+
+                    b.Property<string>("ConfirmationMethod")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("confirmation_method");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("int")
+                        .HasColumnName("event_type");
+
+                    b.Property<string>("Intent")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("intent");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<int>("Result")
+                        .HasColumnType("int")
+                        .HasColumnName("result");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("summary");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId", "CreatedAt")
+                        .HasDatabaseName("IX_assistant_action_logs_owner_user_id_created_at");
+
+                    b.HasIndex("OwnerUserId", "EventType", "CreatedAt")
+                        .HasDatabaseName("IX_assistant_action_logs_owner_user_id_event_type_created_at");
+
+                    b.ToTable("assistant_action_logs", (string)null);
+                });
+
             modelBuilder.Entity("Mizan.Core.Entities.AssistantSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -123,6 +179,16 @@ namespace Mizan.Infrastructure.Migrations
                         .HasColumnType("datetime2")
                         .HasColumnName("updated_at");
 
+                    b.Property<bool>("WhatsAppOptIn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("whats_app_opt_in");
+
+                    b.Property<DateTime?>("WhatsAppOptInAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("whats_app_opt_in_at");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerUserId", "Name")
@@ -176,6 +242,102 @@ namespace Mizan.Infrastructure.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("device_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("Mizan.Core.Entities.ImportedPaymentEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<decimal?>("Confidence")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("decimal(5,4)")
+                        .HasColumnName("confidence");
+
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<Guid?>("ContactId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("contact_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("Direction")
+                        .HasColumnType("int")
+                        .HasColumnName("direction");
+
+                    b.Property<string>("ExternalReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("external_reference");
+
+                    b.Property<Guid?>("InstallmentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("installment_id");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<int>("Provider")
+                        .HasColumnType("int")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("SenderName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("sender_name");
+
+                    b.Property<string>("SenderPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("sender_phone");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TransactionId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("transaction_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContactId");
+
+                    b.HasIndex("InstallmentId");
+
+                    b.HasIndex("TransactionId");
+
+                    b.HasIndex("OwnerUserId", "ExternalReference")
+                        .IsUnique()
+                        .HasFilter("[external_reference] IS NOT NULL")
+                        .HasDatabaseName("IX_imported_payment_events_owner_user_id_external_reference");
+
+                    b.HasIndex("OwnerUserId", "Status", "OccurredAt")
+                        .HasDatabaseName("IX_imported_payment_events_owner_user_id_status_occurred_at");
+
+                    b.ToTable("imported_payment_events", (string)null);
                 });
 
             modelBuilder.Entity("Mizan.Core.Entities.Installment", b =>
@@ -389,6 +551,108 @@ namespace Mizan.Infrastructure.Migrations
                     b.ToTable("otp_codes", (string)null);
                 });
 
+            modelBuilder.Entity("Mizan.Core.Entities.OutboundReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Channel")
+                        .HasColumnType("int")
+                        .HasColumnName("channel");
+
+                    b.Property<Guid>("ContactId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("contact_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("failure_reason");
+
+                    b.Property<Guid>("InstallmentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("installment_id");
+
+                    b.Property<string>("MessageText")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("message_text");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<string>("ProviderMessageId")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("provider_message_id");
+
+                    b.Property<DateTime>("QueuedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("queued_at");
+
+                    b.Property<DateTime?>("RepliedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("replied_at");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("shop_id");
+
+                    b.Property<string>("SkipReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("skip_reason");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("stage");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContactId");
+
+                    b.HasIndex("ShopId");
+
+                    b.HasIndex("InstallmentId", "Stage", "Channel")
+                        .IsUnique()
+                        .HasDatabaseName("IX_outbound_reminders_installment_id_stage_channel");
+
+                    b.HasIndex("OwnerUserId", "Status")
+                        .HasDatabaseName("IX_outbound_reminders_owner_user_id_status");
+
+                    b.HasIndex("ProviderMessageId")
+                        .HasDatabaseName("IX_outbound_reminders_provider_message_id");
+
+                    b.ToTable("outbound_reminders", (string)null);
+                });
+
             modelBuilder.Entity("Mizan.Core.Entities.PeriodicReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -541,6 +805,11 @@ namespace Mizan.Infrastructure.Migrations
                         .HasColumnType("datetime2")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("ExternalReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("external_reference");
+
                     b.Property<int?>("InstallmentPlanMode")
                         .HasColumnType("int")
                         .HasColumnName("installment_plan_mode");
@@ -590,6 +859,12 @@ namespace Mizan.Infrastructure.Migrations
                     b.Property<Guid>("ShopId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("shop_id");
+
+                    b.Property<int>("Source")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("source");
 
                     b.Property<DateTime>("TransactionDate")
                         .HasColumnType("datetime2")
@@ -745,6 +1020,17 @@ namespace Mizan.Infrastructure.Migrations
                     b.ToTable("voice_notes", (string)null);
                 });
 
+            modelBuilder.Entity("Mizan.Core.Entities.AssistantActionLog", b =>
+                {
+                    b.HasOne("Mizan.Core.Entities.User", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Owner");
+                });
+
             modelBuilder.Entity("Mizan.Core.Entities.AssistantSession", b =>
                 {
                     b.HasOne("Mizan.Core.Entities.User", "User")
@@ -776,6 +1062,38 @@ namespace Mizan.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Mizan.Core.Entities.ImportedPaymentEvent", b =>
+                {
+                    b.HasOne("Mizan.Core.Entities.Contact", "Contact")
+                        .WithMany()
+                        .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Mizan.Core.Entities.Installment", "Installment")
+                        .WithMany()
+                        .HasForeignKey("InstallmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Mizan.Core.Entities.User", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Mizan.Core.Entities.Transaction", "Transaction")
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Contact");
+
+                    b.Navigation("Installment");
+
+                    b.Navigation("Owner");
+
+                    b.Navigation("Transaction");
                 });
 
             modelBuilder.Entity("Mizan.Core.Entities.Installment", b =>
@@ -830,6 +1148,41 @@ namespace Mizan.Infrastructure.Migrations
                     b.Navigation("PeriodicReport");
 
                     b.Navigation("Transaction");
+                });
+
+            modelBuilder.Entity("Mizan.Core.Entities.OutboundReminder", b =>
+                {
+                    b.HasOne("Mizan.Core.Entities.Contact", "Contact")
+                        .WithMany()
+                        .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Mizan.Core.Entities.Installment", "Installment")
+                        .WithMany()
+                        .HasForeignKey("InstallmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mizan.Core.Entities.User", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Mizan.Core.Entities.Shop", "Shop")
+                        .WithMany()
+                        .HasForeignKey("ShopId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Contact");
+
+                    b.Navigation("Installment");
+
+                    b.Navigation("Owner");
+
+                    b.Navigation("Shop");
                 });
 
             modelBuilder.Entity("Mizan.Core.Entities.PeriodicReport", b =>

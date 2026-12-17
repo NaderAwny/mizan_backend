@@ -18,7 +18,9 @@ using Mizan.Infrastructure.Services.Auth;
 using Mizan.Infrastructure.Services.Email;
 using Mizan.Infrastructure.Services.Push;
 using Mizan.Application.DTOs.Assistant;
+using Mizan.Application.DTOs.WhatsApp;
 using Mizan.Infrastructure.Services.Gemini;
+using Mizan.Infrastructure.Services.WhatsApp;
 
 using Asp.Versioning;
 using Serilog;
@@ -113,6 +115,9 @@ builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<IInstallmentReminderLogRepository, InstallmentReminderLogRepository>();
 builder.Services.AddScoped<IPeriodicReportRepository, PeriodicReportRepository>();
 builder.Services.AddScoped<IDeviceTokenRepository, DeviceTokenRepository>();
+builder.Services.AddScoped<IOutboundReminderRepository, OutboundReminderRepository>();
+builder.Services.AddScoped<IAssistantActionLogRepository, AssistantActionLogRepository>();
+builder.Services.AddScoped<IImportedPaymentEventRepository, ImportedPaymentEventRepository>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 // 5. Dependency Injection - Application Services & Email Configuration
@@ -130,6 +135,13 @@ builder.Services.AddScoped<IFileStorageService, Mizan.Infrastructure.Storage.Loc
         builder.Services.AddScoped<IReportPdfGenerator, Mizan.Infrastructure.Services.Reports.ReportPdfGenerator>();
 #pragma warning restore CS0618
 builder.Services.AddScoped<IReminderScanner, ReminderScanner>();
+builder.Services.AddScoped<IReminderQueueService, ReminderQueueService>();
+builder.Services.AddScoped<IResultsReportService, ResultsReportService>();
+builder.Services.AddScoped<IMorningBriefingService, MorningBriefingService>();
+builder.Services.AddScoped<IImportedPaymentService, ImportedPaymentService>();
+builder.Services.AddScoped<IAnomalyDetectionService, AnomalyDetectionService>();
+builder.Services.AddScoped<IWhatsAppAutoReminderService, WhatsAppAutoReminderService>();
+builder.Services.AddScoped<IWhatsAppWebhookService, WhatsAppWebhookService>();
 builder.Services.AddSingleton<IJwtProvider, JwtProvider>();
 builder.Services.AddHealthChecks();
 
@@ -159,6 +171,55 @@ builder.Services.Configure<GeminiOptions>(options =>
 builder.Services.AddHttpClient<IGeminiClient, GeminiClient>();
 builder.Services.AddScoped<IAssistantSessionStore, AssistantSessionStore>();
 builder.Services.AddScoped<IAssistantService, AssistantService>();
+
+// WhatsApp Cloud API (Sprint 4) — مقفل افتراضياً، والحل اليدوي المجاني هو الأساس.
+// الأسرار من متغيرات البيئة فقط (WhatsAppApi__AccessToken / __AppSecret / __VerifyToken).
+var whatsAppOptions = builder.Configuration.GetSection(WhatsAppApiOptions.SectionName).Get<WhatsAppApiOptions>()
+    ?? new WhatsAppApiOptions();
+var envWhatsAppToken = Environment.GetEnvironmentVariable("WhatsAppApi__AccessToken")
+    ?? Environment.GetEnvironmentVariable("WhatsAppApi:AccessToken");
+if (!string.IsNullOrWhiteSpace(envWhatsAppToken))
+{
+    whatsAppOptions.AccessToken = envWhatsAppToken;
+}
+var envWhatsAppAppSecret = Environment.GetEnvironmentVariable("WhatsAppApi__AppSecret")
+    ?? Environment.GetEnvironmentVariable("WhatsAppApi:AppSecret");
+if (!string.IsNullOrWhiteSpace(envWhatsAppAppSecret))
+{
+    whatsAppOptions.AppSecret = envWhatsAppAppSecret;
+}
+var envWhatsAppVerifyToken = Environment.GetEnvironmentVariable("WhatsAppApi__VerifyToken")
+    ?? Environment.GetEnvironmentVariable("WhatsAppApi:VerifyToken");
+if (!string.IsNullOrWhiteSpace(envWhatsAppVerifyToken))
+{
+    whatsAppOptions.VerifyToken = envWhatsAppVerifyToken;
+}
+
+builder.Services.Configure<WhatsAppApiOptions>(options =>
+{
+    options.Enabled = whatsAppOptions.Enabled;
+    options.PhoneNumberId = whatsAppOptions.PhoneNumberId;
+    options.AccessToken = whatsAppOptions.AccessToken;
+    options.TemplateName = whatsAppOptions.TemplateName;
+    options.TemplateLanguage = whatsAppOptions.TemplateLanguage;
+    options.VerifyToken = whatsAppOptions.VerifyToken;
+    options.AppSecret = whatsAppOptions.AppSecret;
+    options.DailyMessageCapPerOwner = whatsAppOptions.DailyMessageCapPerOwner;
+    options.CheckIntervalMinutes = whatsAppOptions.CheckIntervalMinutes;
+    options.TimeoutSeconds = whatsAppOptions.TimeoutSeconds;
+});
+
+builder.Services.Configure<Mizan.Application.DTOs.Reports.ResultsBillingOptions>(
+    builder.Configuration.GetSection(Mizan.Application.DTOs.Reports.ResultsBillingOptions.SectionName));
+
+if (!builder.Environment.IsEnvironment("Testing") && whatsAppOptions.IsConfigured)
+{
+    builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppCloudApiSender>();
+}
+else
+{
+    builder.Services.AddScoped<IWhatsAppSender, NoOpWhatsAppSender>();
+}
 
 var emailOptions = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
 if (!builder.Environment.IsEnvironment("Testing"))
@@ -219,6 +280,8 @@ builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.Remind
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.ReminderCheckService>();
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.PeriodicReportEmailRetryService>();
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.AssistantSessionCleanupWorker>();
+builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.MorningBriefingWorker>();
+builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.WhatsAppAutoReminderWorker>();
 
 // 6. JWT Authentication & Strict Key Validation
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
