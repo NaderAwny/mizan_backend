@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text.Json.Serialization;
+using Mizan.API.HealthChecks;
 using Mizan.API.Middlewares;
 using Mizan.Application.Interfaces;
 using Mizan.Application.Services;
@@ -143,7 +144,13 @@ builder.Services.AddScoped<IAnomalyDetectionService, AnomalyDetectionService>();
 builder.Services.AddScoped<IWhatsAppAutoReminderService, WhatsAppAutoReminderService>();
 builder.Services.AddScoped<IWhatsAppWebhookService, WhatsAppWebhookService>();
 builder.Services.AddSingleton<IJwtProvider, JwtProvider>();
-builder.Services.AddHealthChecks();
+var healthChecks = builder.Services.AddHealthChecks();
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    // Testing registers its own DbContext; everywhere else /health must
+    // fail while migrations are pending instead of claiming Healthy.
+    healthChecks.AddCheck<DatabaseMigrationsHealthCheck>("database_migrations");
+}
 
 // Assistant & Gemini Services
 builder.Services.Configure<AssistantOptions>(builder.Configuration.GetSection(AssistantOptions.SectionName));
@@ -478,8 +485,32 @@ if (!app.Environment.IsEnvironment("Testing"))
     {
         using var scope = app.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<MizanDbContext>();
-        app.Logger.LogInformation("Database: applying pending EF Core migrations");
-        dbContext.Database.Migrate();
+        try
+        {
+            var pending = dbContext.Database.GetPendingMigrations().ToList();
+            app.Logger.LogInformation(
+                "Database: {PendingCount} pending EF Core migration(s): {PendingMigrations}",
+                pending.Count,
+                pending.Count == 0 ? "(none)" : string.Join(", ", pending));
+            dbContext.Database.Migrate();
+            var stillPending = dbContext.Database.GetPendingMigrations().ToList();
+            app.Logger.LogInformation(
+                "Database: migrations applied, {PendingCount} still pending",
+                stillPending.Count);
+        }
+        catch (Exception ex)
+        {
+            // Fail fast with the full error in the log instead of serving
+            // traffic (and a Healthy /health) against an outdated schema.
+            app.Logger.LogCritical(ex, "Database: applying EF Core migrations failed");
+            throw;
+        }
+    }
+    else
+    {
+        app.Logger.LogWarning(
+            "Database: RUN_MIGRATIONS=false, skipping EF Core migrations; " +
+            "/health will report Unhealthy while migrations are pending");
     }
 }
 
