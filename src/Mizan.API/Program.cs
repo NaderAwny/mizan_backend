@@ -474,43 +474,34 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Ensure database migrations are applied on startup (H6).
-// Default is ON in every environment except Testing so a fresh deploy
-// never serves traffic against an outdated schema; set the
-// RUN_MIGRATIONS environment variable to "false" to opt out explicitly.
+// Ensure database migrations are applied on startup (H6), unconditionally
+// outside Testing: serving traffic against an outdated schema is what
+// caused the transactions/statistics 500s, and a stale RUN_MIGRATIONS=false
+// in the server environment silently kept the new migrations pending while
+// /health still claimed Healthy. There is deliberately no opt-out switch.
 if (!app.Environment.IsEnvironment("Testing"))
 {
-    var runMigrations = app.Configuration.GetValue<bool>("RUN_MIGRATIONS", true);
-    if (runMigrations)
+    using var scope = app.Services.CreateScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<MizanDbContext>();
+    try
     {
-        using var scope = app.Services.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<MizanDbContext>();
-        try
-        {
-            var pending = dbContext.Database.GetPendingMigrations().ToList();
-            app.Logger.LogInformation(
-                "Database: {PendingCount} pending EF Core migration(s): {PendingMigrations}",
-                pending.Count,
-                pending.Count == 0 ? "(none)" : string.Join(", ", pending));
-            dbContext.Database.Migrate();
-            var stillPending = dbContext.Database.GetPendingMigrations().ToList();
-            app.Logger.LogInformation(
-                "Database: migrations applied, {PendingCount} still pending",
-                stillPending.Count);
-        }
-        catch (Exception ex)
-        {
-            // Fail fast with the full error in the log instead of serving
-            // traffic (and a Healthy /health) against an outdated schema.
-            app.Logger.LogCritical(ex, "Database: applying EF Core migrations failed");
-            throw;
-        }
+        var pending = dbContext.Database.GetPendingMigrations().ToList();
+        app.Logger.LogInformation(
+            "Database: {PendingCount} pending EF Core migration(s): {PendingMigrations}",
+            pending.Count,
+            pending.Count == 0 ? "(none)" : string.Join(", ", pending));
+        dbContext.Database.Migrate();
+        var stillPending = dbContext.Database.GetPendingMigrations().ToList();
+        app.Logger.LogInformation(
+            "Database: migrations applied, {PendingCount} still pending",
+            stillPending.Count);
     }
-    else
+    catch (Exception ex)
     {
-        app.Logger.LogWarning(
-            "Database: RUN_MIGRATIONS=false, skipping EF Core migrations; " +
-            "/health will report Unhealthy while migrations are pending");
+        // Fail fast with the full error in the log instead of serving
+        // traffic (and a Healthy /health) against an outdated schema.
+        app.Logger.LogCritical(ex, "Database: applying EF Core migrations failed");
+        throw;
     }
 }
 
