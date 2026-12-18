@@ -467,14 +467,18 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Ensure database migrations are applied when enabled (H6)
+// Ensure database migrations are applied on startup (H6).
+// Default is ON in every environment except Testing so a fresh deploy
+// never serves traffic against an outdated schema; set the
+// RUN_MIGRATIONS environment variable to "false" to opt out explicitly.
 if (!app.Environment.IsEnvironment("Testing"))
 {
-    var runMigrations = app.Configuration.GetValue<bool>("RUN_MIGRATIONS", app.Environment.IsDevelopment());
+    var runMigrations = app.Configuration.GetValue<bool>("RUN_MIGRATIONS", true);
     if (runMigrations)
     {
         using var scope = app.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<MizanDbContext>();
+        app.Logger.LogInformation("Database: applying pending EF Core migrations");
         dbContext.Database.Migrate();
     }
 }
