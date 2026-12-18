@@ -25,6 +25,12 @@ public interface ITransactionRepository
 
     Task<IReadOnlyList<Transaction>> GetRecentActiveByOwnerAsync(Guid ownerUserId, int count, CancellationToken cancellationToken = default);
 
+    /// <summary>معاملات مالك نشطة منذ تاريخ معين (كشف شذوذ المبيعات).</summary>
+    Task<IReadOnlyList<Transaction>> GetByOwnerSinceAsync(
+        Guid ownerUserId,
+        DateTime fromUtc,
+        CancellationToken cancellationToken = default);
+
     Task AddAsync(Transaction transaction, CancellationToken cancellationToken = default);
 
     void Update(Transaction transaction);

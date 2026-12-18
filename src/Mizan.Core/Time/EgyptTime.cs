@@ -38,6 +38,20 @@ public static class EgyptTime
     }
 
     /// <summary>
+    /// Returns the current local date-time in Egypt (Kind=Unspecified).
+    /// </summary>
+    public static DateTime NowLocal(DateTime? utcNow = null)
+    {
+        var utc = utcNow ?? DateTime.UtcNow;
+        if (utc.Kind != DateTimeKind.Utc)
+        {
+            utc = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        }
+        var cairoTime = TimeZoneInfo.ConvertTimeFromUtc(utc, Zone);
+        return DateTime.SpecifyKind(cairoTime, DateTimeKind.Unspecified);
+    }
+
+    /// <summary>
     /// Treats storedDueDate (Kind Unspecified or Utc) as UTC, converts to Cairo time, and returns the Date (Kind=Unspecified).
     /// </summary>
     public static DateTime ToLocalDate(DateTime storedDueDate)

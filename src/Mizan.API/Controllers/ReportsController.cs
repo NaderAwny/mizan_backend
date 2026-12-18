@@ -12,10 +12,34 @@ namespace Mizan.API.Controllers;
 public class ReportsController : BaseController
 {
     private readonly IPeriodicReportService _reportService;
+    private readonly IResultsReportService _resultsReportService;
 
-    public ReportsController(IPeriodicReportService reportService)
+    public ReportsController(IPeriodicReportService reportService, IResultsReportService resultsReportService)
     {
         _reportService = reportService;
+        _resultsReportService = resultsReportService;
+    }
+
+    /// <summary>GET /api/reports/results?period=week|month — تقرير نتيجة التحصيل بعد تذكيرات الواتساب</summary>
+    [HttpGet("results")]
+    public async Task<IActionResult> GetResults(
+        [FromQuery] string period = "week",
+        CancellationToken cancellationToken = default)
+    {
+        var response = await _resultsReportService.GetResultsAsync(CurrentUserId, period, cancellationToken);
+        return Success(response);
+    }
+
+    /// <summary>GET /api/reports/results/monthly?year=2026&amp;month=12 — تقرير نتيجة شهري قابل للفوترة (رسم مقترح كرقم فقط)</summary>
+    [HttpGet("results/monthly")]
+    public async Task<IActionResult> GetMonthlyResults(
+        [FromQuery] int year,
+        [FromQuery] int month,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await _resultsReportService.GetMonthlyResultsAsync(
+            CurrentUserId, year, month, cancellationToken);
+        return Success(response);
     }
 
     /// <summary>GET /api/reports?page=1&amp;pageSize=20 — استرجاع قائمة التقارير الدورية للمستخدم</summary>

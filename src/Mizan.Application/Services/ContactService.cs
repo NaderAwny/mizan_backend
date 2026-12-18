@@ -92,6 +92,23 @@ public class ContactService : IContactService
         return MapToResponse(contact);
     }
 
+    public async Task<WhatsAppOptInResponse> SetWhatsAppOptInAsync(
+        Guid ownerUserId, Guid contactId, bool optIn, CancellationToken cancellationToken = default)
+    {
+        var contact = await GetOwnedContactOrThrowAsync(ownerUserId, contactId, cancellationToken);
+        contact.SetWhatsAppOptIn(optIn);
+        _unitOfWork.Contacts.Update(contact);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return new WhatsAppOptInResponse
+        {
+            Id = contact.Id,
+            WhatsAppOptIn = contact.WhatsAppOptIn,
+            WhatsAppOptInAt = contact.WhatsAppOptInAt.HasValue
+                ? DateTime.SpecifyKind(contact.WhatsAppOptInAt.Value, DateTimeKind.Utc)
+                : null
+        };
+    }
+
     public async Task<ContactTransactionsResponse> GetContactTransactionsAsync(
         Guid ownerUserId, Guid contactId, CancellationToken cancellationToken = default)
     {
@@ -107,6 +124,10 @@ public class ContactService : IContactService
             PhoneNumber = contact.PhoneNumber,
             ContactEmail = contact.ContactEmail,
             IsVip = contact.IsVip,
+            WhatsAppOptIn = contact.WhatsAppOptIn,
+            WhatsAppOptInAt = contact.WhatsAppOptInAt.HasValue
+                ? DateTime.SpecifyKind(contact.WhatsAppOptInAt.Value, DateTimeKind.Utc)
+                : null,
             Transactions = transactions.Select(MapTransactionToResponse).ToList(),
             TotalTransactions = transactions.Count,
             TotalAmount = transactions.Sum(t => t.Amount)
@@ -157,6 +178,10 @@ public class ContactService : IContactService
         Notes = contact.Notes,
         IsVip = contact.IsVip,
         ContactEmail = contact.ContactEmail,
+        WhatsAppOptIn = contact.WhatsAppOptIn,
+        WhatsAppOptInAt = contact.WhatsAppOptInAt.HasValue
+            ? DateTime.SpecifyKind(contact.WhatsAppOptInAt.Value, DateTimeKind.Utc)
+            : null,
         IsActive = contact.IsActive,
         CreatedAt = DateTime.SpecifyKind(contact.CreatedAt, DateTimeKind.Utc),
         UpdatedAt = DateTime.SpecifyKind(contact.UpdatedAt, DateTimeKind.Utc)

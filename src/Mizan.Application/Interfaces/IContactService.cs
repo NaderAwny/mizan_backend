@@ -12,6 +12,7 @@ public interface IContactService
 
     // Feature 2: VIP Contact methods
     Task<ContactResponse> ToggleVipAsync(Guid ownerUserId, Guid contactId, CancellationToken cancellationToken = default);
+    Task<WhatsAppOptInResponse> SetWhatsAppOptInAsync(Guid ownerUserId, Guid contactId, bool optIn, CancellationToken cancellationToken = default);
     Task<ContactTransactionsResponse> GetContactTransactionsAsync(Guid ownerUserId, Guid contactId, CancellationToken cancellationToken = default);
     Task<PagedContactResponse> GetVipContactsAsync(Guid ownerUserId, int page, int pageSize, CancellationToken cancellationToken = default);
 }

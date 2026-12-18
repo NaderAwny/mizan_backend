@@ -13,6 +13,8 @@ public class Contact
     public string? Notes { get; private set; }
     public bool IsVip { get; private set; } = false;
     public string? ContactEmail { get; private set; }
+    public bool WhatsAppOptIn { get; private set; } = false;
+    public DateTime? WhatsAppOptInAt { get; private set; }
     public bool IsActive { get; private set; } = true;
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
@@ -31,6 +33,8 @@ public class Contact
             OwnerUserId = ownerUserId,
             IsVip = false,
             ContactEmail = null,
+            WhatsAppOptIn = false,
+            WhatsAppOptInAt = null,
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
@@ -83,6 +87,13 @@ public class Contact
         }
 
         ContactEmail = email;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void SetWhatsAppOptIn(bool optIn)
+    {
+        WhatsAppOptIn = optIn;
+        WhatsAppOptInAt = optIn ? DateTime.UtcNow : null;
         UpdatedAt = DateTime.UtcNow;
     }
 

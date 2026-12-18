@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text.Json.Serialization;
+using Mizan.API.HealthChecks;
 using Mizan.API.Middlewares;
 using Mizan.Application.Interfaces;
 using Mizan.Application.Services;
@@ -18,7 +19,9 @@ using Mizan.Infrastructure.Services.Auth;
 using Mizan.Infrastructure.Services.Email;
 using Mizan.Infrastructure.Services.Push;
 using Mizan.Application.DTOs.Assistant;
+using Mizan.Application.DTOs.WhatsApp;
 using Mizan.Infrastructure.Services.Gemini;
+using Mizan.Infrastructure.Services.WhatsApp;
 
 using Asp.Versioning;
 using Serilog;
@@ -113,6 +116,9 @@ builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<IInstallmentReminderLogRepository, InstallmentReminderLogRepository>();
 builder.Services.AddScoped<IPeriodicReportRepository, PeriodicReportRepository>();
 builder.Services.AddScoped<IDeviceTokenRepository, DeviceTokenRepository>();
+builder.Services.AddScoped<IOutboundReminderRepository, OutboundReminderRepository>();
+builder.Services.AddScoped<IAssistantActionLogRepository, AssistantActionLogRepository>();
+builder.Services.AddScoped<IImportedPaymentEventRepository, ImportedPaymentEventRepository>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 // 5. Dependency Injection - Application Services & Email Configuration
@@ -130,8 +136,21 @@ builder.Services.AddScoped<IFileStorageService, Mizan.Infrastructure.Storage.Loc
         builder.Services.AddScoped<IReportPdfGenerator, Mizan.Infrastructure.Services.Reports.ReportPdfGenerator>();
 #pragma warning restore CS0618
 builder.Services.AddScoped<IReminderScanner, ReminderScanner>();
+builder.Services.AddScoped<IReminderQueueService, ReminderQueueService>();
+builder.Services.AddScoped<IResultsReportService, ResultsReportService>();
+builder.Services.AddScoped<IMorningBriefingService, MorningBriefingService>();
+builder.Services.AddScoped<IImportedPaymentService, ImportedPaymentService>();
+builder.Services.AddScoped<IAnomalyDetectionService, AnomalyDetectionService>();
+builder.Services.AddScoped<IWhatsAppAutoReminderService, WhatsAppAutoReminderService>();
+builder.Services.AddScoped<IWhatsAppWebhookService, WhatsAppWebhookService>();
 builder.Services.AddSingleton<IJwtProvider, JwtProvider>();
-builder.Services.AddHealthChecks();
+var healthChecks = builder.Services.AddHealthChecks();
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    // Testing registers its own DbContext; everywhere else /health must
+    // fail while migrations are pending instead of claiming Healthy.
+    healthChecks.AddCheck<DatabaseMigrationsHealthCheck>("database_migrations");
+}
 
 // Assistant & Gemini Services
 builder.Services.Configure<AssistantOptions>(builder.Configuration.GetSection(AssistantOptions.SectionName));
@@ -159,6 +178,55 @@ builder.Services.Configure<GeminiOptions>(options =>
 builder.Services.AddHttpClient<IGeminiClient, GeminiClient>();
 builder.Services.AddScoped<IAssistantSessionStore, AssistantSessionStore>();
 builder.Services.AddScoped<IAssistantService, AssistantService>();
+
+// WhatsApp Cloud API (Sprint 4) — مقفل افتراضياً، والحل اليدوي المجاني هو الأساس.
+// الأسرار من متغيرات البيئة فقط (WhatsAppApi__AccessToken / __AppSecret / __VerifyToken).
+var whatsAppOptions = builder.Configuration.GetSection(WhatsAppApiOptions.SectionName).Get<WhatsAppApiOptions>()
+    ?? new WhatsAppApiOptions();
+var envWhatsAppToken = Environment.GetEnvironmentVariable("WhatsAppApi__AccessToken")
+    ?? Environment.GetEnvironmentVariable("WhatsAppApi:AccessToken");
+if (!string.IsNullOrWhiteSpace(envWhatsAppToken))
+{
+    whatsAppOptions.AccessToken = envWhatsAppToken;
+}
+var envWhatsAppAppSecret = Environment.GetEnvironmentVariable("WhatsAppApi__AppSecret")
+    ?? Environment.GetEnvironmentVariable("WhatsAppApi:AppSecret");
+if (!string.IsNullOrWhiteSpace(envWhatsAppAppSecret))
+{
+    whatsAppOptions.AppSecret = envWhatsAppAppSecret;
+}
+var envWhatsAppVerifyToken = Environment.GetEnvironmentVariable("WhatsAppApi__VerifyToken")
+    ?? Environment.GetEnvironmentVariable("WhatsAppApi:VerifyToken");
+if (!string.IsNullOrWhiteSpace(envWhatsAppVerifyToken))
+{
+    whatsAppOptions.VerifyToken = envWhatsAppVerifyToken;
+}
+
+builder.Services.Configure<WhatsAppApiOptions>(options =>
+{
+    options.Enabled = whatsAppOptions.Enabled;
+    options.PhoneNumberId = whatsAppOptions.PhoneNumberId;
+    options.AccessToken = whatsAppOptions.AccessToken;
+    options.TemplateName = whatsAppOptions.TemplateName;
+    options.TemplateLanguage = whatsAppOptions.TemplateLanguage;
+    options.VerifyToken = whatsAppOptions.VerifyToken;
+    options.AppSecret = whatsAppOptions.AppSecret;
+    options.DailyMessageCapPerOwner = whatsAppOptions.DailyMessageCapPerOwner;
+    options.CheckIntervalMinutes = whatsAppOptions.CheckIntervalMinutes;
+    options.TimeoutSeconds = whatsAppOptions.TimeoutSeconds;
+});
+
+builder.Services.Configure<Mizan.Application.DTOs.Reports.ResultsBillingOptions>(
+    builder.Configuration.GetSection(Mizan.Application.DTOs.Reports.ResultsBillingOptions.SectionName));
+
+if (!builder.Environment.IsEnvironment("Testing") && whatsAppOptions.IsConfigured)
+{
+    builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppCloudApiSender>();
+}
+else
+{
+    builder.Services.AddScoped<IWhatsAppSender, NoOpWhatsAppSender>();
+}
 
 var emailOptions = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
 if (!builder.Environment.IsEnvironment("Testing"))
@@ -219,6 +287,8 @@ builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.Remind
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.ReminderCheckService>();
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.PeriodicReportEmailRetryService>();
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.AssistantSessionCleanupWorker>();
+builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.MorningBriefingWorker>();
+builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.WhatsAppAutoReminderWorker>();
 
 // 6. JWT Authentication & Strict Key Validation
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -404,15 +474,34 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Ensure database migrations are applied when enabled (H6)
+// Ensure database migrations are applied on startup (H6), unconditionally
+// outside Testing: serving traffic against an outdated schema is what
+// caused the transactions/statistics 500s, and a stale RUN_MIGRATIONS=false
+// in the server environment silently kept the new migrations pending while
+// /health still claimed Healthy. There is deliberately no opt-out switch.
 if (!app.Environment.IsEnvironment("Testing"))
 {
-    var runMigrations = app.Configuration.GetValue<bool>("RUN_MIGRATIONS", app.Environment.IsDevelopment());
-    if (runMigrations)
+    using var scope = app.Services.CreateScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<MizanDbContext>();
+    try
     {
-        using var scope = app.Services.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<MizanDbContext>();
+        var pending = dbContext.Database.GetPendingMigrations().ToList();
+        app.Logger.LogInformation(
+            "Database: {PendingCount} pending EF Core migration(s): {PendingMigrations}",
+            pending.Count,
+            pending.Count == 0 ? "(none)" : string.Join(", ", pending));
         dbContext.Database.Migrate();
+        var stillPending = dbContext.Database.GetPendingMigrations().ToList();
+        app.Logger.LogInformation(
+            "Database: migrations applied, {PendingCount} still pending",
+            stillPending.Count);
+    }
+    catch (Exception ex)
+    {
+        // Fail fast with the full error in the log instead of serving
+        // traffic (and a Healthy /health) against an outdated schema.
+        app.Logger.LogCritical(ex, "Database: applying EF Core migrations failed");
+        throw;
     }
 }
 

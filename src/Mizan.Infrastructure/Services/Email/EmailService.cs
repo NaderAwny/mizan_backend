@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Mizan.Application.Interfaces;
 using Mizan.Core.Exceptions;
+using Mizan.Core.Text;
+using Mizan.Core.Time;
 
 namespace Mizan.Infrastructure.Services.Email;
 
@@ -166,15 +168,9 @@ public class EmailService : IEmailService
             return false;
         }
 
-        string formattedAmount = amount.ToString("N2");
-        string dueText = daysUntilDue switch
-        {
-            < 0 => Math.Abs(daysUntilDue) == 1 ? "متأخر منذ يوم واحد" : Math.Abs(daysUntilDue) == 2 ? "متأخر منذ يومين" : $"متأخر منذ {Math.Abs(daysUntilDue)} أيام",
-            0 => "مستحق اليوم",
-            1 => "مستحق غداً (خلال يوم واحد)",
-            2 => "مستحق خلال يومين",
-            _ => $"مستحق خلال {daysUntilDue} أيام"
-        };
+        string formattedAmount = NotificationText.Money(amount);
+        string dueArabic = NotificationText.ArabicDate(EgyptTime.ToLocalDate(dueDate));
+        string dueText = DueText(daysUntilDue);
 
         if (_options.UseMockInDevelopment)
         {
@@ -187,19 +183,17 @@ public class EmailService : IEmailService
         try
         {
             string subject = daysUntilDue < 0
-                ? $"تنبيه: قسط متأخر بقيمة {formattedAmount} — تطبيق ميزان"
-                : daysUntilDue == 0
-                    ? $"تذكير: قسط مستحق اليوم بقيمة {formattedAmount} — تطبيق ميزان"
-                    : $"تذكير: موعد استحقاق قسط بقيمة {formattedAmount} — تطبيق ميزان";
+                ? $"{contactName} {dueText} عن {formattedAmount} — ميزان"
+                : $"{contactName} عنده قسط {formattedAmount} {NotificationText.InDays(daysUntilDue)} — ميزان";
 
             var plainText = $@"مرحباً {recipientName}،
 
-نود تذكيرك بأن هناك قسطاً مسجلاً في حسابك بتطبيق ميزان:
-- الطرف: {contactName}
-- المبلغ المستحق: {formattedAmount}
-- موعد الاستحقاق: {dueDate:yyyy-MM-dd} ({dueText})
+{contactName} عنده قسط {formattedAmount} {dueText}:
+- العميل: {contactName}
+- المبلغ: {formattedAmount}
+- الاستحقاق: {dueArabic} ({dueText})
 
-يمكنك مراجعة تفاصيل العملية وسداد القسط مباشرة عبر تطبيق ميزان.
+ابعت تذكير واتساب لـ{contactName} من قائمة تذكيرات النهاردة في ميزان، وسجّل الدفع أول ما يوصلك.
 
 ---
 هذه رسالة تلقائية من تطبيق ميزان. إذا كنت لا تتوقع هذه الرسالة، يمكنك تجاهلها بأمان.
@@ -217,14 +211,14 @@ public class EmailService : IEmailService
     <div style=""max-width: 500px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 28px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);"">
         <h2 style=""color: #059669; text-align: center; margin-top: 0; margin-bottom: 20px; font-size: 22px;"">تطبيق ميزان — Mizan</h2>
         <p style=""font-size: 16px; margin: 0 0 12px 0;"">مرحباً {recipientName}،</p>
-        <p style=""font-size: 15px; color: #4b5563; margin: 0 0 20px 0;"">نود تذكيرك بموعد استحقاق القسط التالي المسجل في حسابك:</p>
+        <p style=""font-size: 15px; color: #4b5563; margin: 0 0 20px 0;"">{contactName} عنده قسط {formattedAmount} {dueText}:</p>
         <div style=""background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 18px; margin: 20px 0;"">
-            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>الطرف:</strong> {contactName}</p>
-            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>المبلغ المستحق:</strong> <span style=""color: #059669; font-weight: bold; font-size: 18px;"">{formattedAmount}</span></p>
-            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>تاريخ الاستحقاق:</strong> {dueDate:yyyy-MM-dd}</p>
+            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>العميل:</strong> {contactName}</p>
+            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>المبلغ:</strong> <span style=""color: #059669; font-weight: bold; font-size: 18px;"">{formattedAmount}</span></p>
+            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>الاستحقاق:</strong> {dueArabic}</p>
             <p style=""margin: 6px 0; font-size: 14px; color: #d97706; font-weight: bold;"">⚠️ {dueText}</p>
         </div>
-        <p style=""font-size: 14px; color: #4b5563; margin: 0 0 20px 0;"">يمكنك مراجعة تفاصيل العملية وسداد القسط مباشرة عبر تطبيق ميزان.</p>
+        <p style=""font-size: 14px; color: #4b5563; margin: 0 0 20px 0;"">ابعت تذكير واتساب لـ{contactName} من قائمة تذكيرات النهاردة في ميزان، وسجّل الدفع أول ما يوصلك.</p>
         <hr style=""border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;"" />
         <div style=""font-size: 12px; color: #9ca3af; text-align: center; line-height: 1.6;"">
             <p style=""margin: 4px 0;"">هذه رسالة تلقائية من تطبيق ميزان. إذا كنت لا تتوقع هذه الرسالة، يمكنك تجاهلها بأمان.</p>
@@ -265,15 +259,9 @@ public class EmailService : IEmailService
             return false;
         }
 
-        string formattedAmount = amount.ToString("N2");
-        string dueText = daysUntilDue switch
-        {
-            < 0 => Math.Abs(daysUntilDue) == 1 ? "متأخر منذ يوم واحد" : Math.Abs(daysUntilDue) == 2 ? "متأخر منذ يومين" : $"متأخر منذ {Math.Abs(daysUntilDue)} أيام",
-            0 => "مستحق اليوم",
-            1 => "مستحق غداً (خلال يوم واحد)",
-            2 => "مستحق خلال يومين",
-            _ => $"مستحق خلال {daysUntilDue} أيام"
-        };
+        string formattedAmount = NotificationText.Money(amount);
+        string dueArabic = NotificationText.ArabicDate(EgyptTime.ToLocalDate(dueDate));
+        string dueText = DueText(daysUntilDue);
 
         if (_options.UseMockInDevelopment)
         {
@@ -286,18 +274,16 @@ public class EmailService : IEmailService
         try
         {
             string subject = daysUntilDue < 0
-                ? $"تنبيه: موعد سداد قسط متأخر لصالح {shopOwnerName} — تطبيق ميزان"
-                : daysUntilDue == 0
-                    ? $"تذكير: موعد سداد قسط مستحق اليوم لصالح {shopOwnerName} — تطبيق ميزان"
-                    : $"تذكير: موعد سداد قسط مستحق قريباً لصالح {shopOwnerName} — تطبيق ميزان";
+                ? $"قسطك لـ{shopOwnerName} {formattedAmount} {dueText} — ميزان"
+                : $"قسطك لـ{shopOwnerName} {formattedAmount} {NotificationText.InDays(daysUntilDue)} — ميزان";
 
             var plainText = $@"مرحباً {contactName}،
 
-نود تذكيرك بأن هناك قسطاً مستحقاً عليك لصالح {shopOwnerName}:
-- المبلغ المستحق: {formattedAmount} جنيه
-- موعد الاستحقاق: {dueDate:yyyy-MM-dd} ({dueText})
+ده تذكير إن قسطك لـ{shopOwnerName} {formattedAmount} {dueText}:
+- المبلغ: {formattedAmount}
+- الاستحقاق: {dueArabic} ({dueText})
 
-يرجى التنسيق مع {shopOwnerName} لإتمام عملية السداد في الموعد المحدد.
+لو دفعت خلاص ابعت تأكيد الدفع لـ{shopOwnerName}، ولو لسه نسّق معاهم الدفع كاش أو تحويل وابعتلهم التأكيد بعده.
 
 ---
 هذه رسالة تلقائية من تطبيق ميزان. إذا كنت لا تتوقع هذه الرسالة، يمكنك تجاهلها بأمان.
@@ -315,14 +301,14 @@ public class EmailService : IEmailService
     <div style=""max-width: 500px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 28px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);"">
         <h2 style=""color: #059669; text-align: center; margin-top: 0; margin-bottom: 20px; font-size: 22px;"">تطبيق ميزان — Mizan</h2>
         <p style=""font-size: 16px; margin: 0 0 12px 0;"">مرحباً {contactName}،</p>
-        <p style=""font-size: 15px; color: #4b5563; margin: 0 0 20px 0;"">نود تذكيرك بموعد استحقاق القسط التالي المسجل لصالح <strong>{shopOwnerName}</strong>:</p>
+        <p style=""font-size: 15px; color: #4b5563; margin: 0 0 20px 0;"">ده تذكير إن قسطك لـ<strong>{shopOwnerName}</strong> {formattedAmount} {dueText}:</p>
         <div style=""background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 18px; margin: 20px 0;"">
-            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>المستفيد / صاحب المحل:</strong> {shopOwnerName}</p>
-            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>المبلغ المستحق:</strong> <span style=""color: #059669; font-weight: bold; font-size: 18px;"">{formattedAmount} جنيه</span></p>
-            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>تاريخ الاستحقاق:</strong> {dueDate:yyyy-MM-dd}</p>
+            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>صاحب المحل:</strong> {shopOwnerName}</p>
+            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>المبلغ:</strong> <span style=""color: #059669; font-weight: bold; font-size: 18px;"">{formattedAmount}</span></p>
+            <p style=""margin: 6px 0; font-size: 15px; color: #374151;""><strong>الاستحقاق:</strong> {dueArabic}</p>
             <p style=""margin: 6px 0; font-size: 14px; color: #d97706; font-weight: bold;"">⚠️ {dueText}</p>
         </div>
-        <p style=""font-size: 14px; color: #4b5563; margin: 0 0 20px 0;"">يرجى التنسيق مع <strong>{shopOwnerName}</strong> لإتمام عملية السداد.</p>
+        <p style=""font-size: 14px; color: #4b5563; margin: 0 0 20px 0;"">لو دفعت خلاص ابعت تأكيد الدفع لـ<strong>{shopOwnerName}</strong>، ولو لسه نسّق معاهم الدفع كاش أو تحويل وابعتلهم التأكيد بعده.</p>
         <hr style=""border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;"" />
         <div style=""font-size: 12px; color: #9ca3af; text-align: center; line-height: 1.6;"">
             <p style=""margin: 4px 0;"">هذه رسالة تلقائية من تطبيق ميزان. إذا كنت لا تتوقع هذه الرسالة، يمكنك تجاهلها بأمان.</p>
@@ -371,13 +357,13 @@ public class EmailService : IEmailService
 
         try
         {
-            string subject = $"التقرير الدوري للعمليات #{batchNumber} — تطبيق ميزان";
+            string subject = $"تقريرك الدوري #{batchNumber} جاهز — ميزان";
 
             var plainText = $@"مرحباً {recipientName}،
 
-يسعدنا إعلامك بأنه تم إصدار التقرير الدوري للعمليات الخاص بحسابك (الدفعة #{batchNumber}).
+تقريرك الدوري للدفعة #{batchNumber} جاهز.
 
-تجد مرفقاً مع هذه الرسالة ملف PDF يحتوي على ملخص شامل وتفاصيل العمليات الـ 7 الأخيرة.
+افتح ملف PDF المرفق وراجع ملخص وتفاصيل العمليات الـ 7 الأخيرة، وانت مطمن إنها متسجلة في حسابك.
 
 ---
 هذه رسالة تلقائية من تطبيق ميزان.
@@ -395,12 +381,12 @@ public class EmailService : IEmailService
     <div style=""max-width: 500px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 28px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);"">
         <h2 style=""color: #059669; text-align: center; margin-top: 0; margin-bottom: 20px; font-size: 22px;"">تطبيق ميزان — Mizan</h2>
         <p style=""font-size: 16px; margin: 0 0 12px 0;"">مرحباً {recipientName}،</p>
-        <p style=""font-size: 15px; color: #4b5563; margin: 0 0 20px 0;"">تم إصدار التقرير الدوري للعمليات المسجلة في حسابك بنجاح للدفعة <strong>#{batchNumber}</strong>.</p>
+        <p style=""font-size: 15px; color: #4b5563; margin: 0 0 20px 0;"">تقريرك الدوري للدفعة <strong>#{batchNumber}</strong> جاهز.</p>
         <div style=""background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 16px; text-align: center; margin: 20px 0;"">
             <p style=""margin: 0; font-size: 15px; color: #065f46; font-weight: bold;"">📄 تم إرفاق ملف التقرير (PDF) بهذه الرسالة</p>
             <p style=""margin: 6px 0 0 0; font-size: 13px; color: #047857;"">يتضمن ملخص المبيعات والمشتريات وجدول تفصيلي بالعمليات السبع الأخيرة.</p>
         </div>
-        <p style=""font-size: 14px; color: #4b5563; margin: 0 0 20px 0;"">يمكنك أيضاً استعراض وتحميل كافة تقاريرك الدورية السابقة في أي وقت من خلال تطبيق ميزان.</p>
+        <p style=""font-size: 14px; color: #4b5563; margin: 0 0 20px 0;"">افتح المرفق وراجع العمليات، وتقاريرك السابقة موجودة في أي وقت في تطبيق ميزان.</p>
         <hr style=""border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;"" />
         <div style=""font-size: 12px; color: #9ca3af; text-align: center; line-height: 1.6;"">
             <p style=""margin: 4px 0;"">هذه رسالة تلقائية من تطبيق ميزان. إذا كنت لا تتوقع هذه الرسالة، يمكنك تجاهلها بأمان.</p>
@@ -426,4 +412,14 @@ public class EmailService : IEmailService
             return false;
         }
     }
+
+    /// <summary>وصف الاستحقاق بمصرية بسيطة: النهاردة/بكرة/بعد يومين/متأخر 3 أيام.</summary>
+    private static string DueText(int daysUntilDue) => daysUntilDue switch
+    {
+        < 0 => Math.Abs(daysUntilDue) == 1
+            ? "متأخر من امبارح"
+            : $"متأخر {NotificationText.Days(Math.Abs(daysUntilDue))}",
+        0 => "مستحق النهاردة",
+        _ => $"مستحق {NotificationText.InDays(daysUntilDue)}"
+    };
 }

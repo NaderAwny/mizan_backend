@@ -21,6 +21,9 @@ public class UnitOfWork : IUnitOfWork
     private IPeriodicReportRepository? _periodicReports;
     private IVoiceNoteRepository? _voiceNotes;
     private IDeviceTokenRepository? _deviceTokens;
+    private IOutboundReminderRepository? _outboundReminders;
+    private IAssistantActionLogRepository? _assistantActionLogs;
+    private IImportedPaymentEventRepository? _importedPaymentEvents;
 
     public UnitOfWork(MizanDbContext context)
     {
@@ -39,6 +42,9 @@ public class UnitOfWork : IUnitOfWork
     public IPeriodicReportRepository PeriodicReports => _periodicReports ??= new PeriodicReportRepository(_context);
     public IVoiceNoteRepository VoiceNotes => _voiceNotes ??= new VoiceNoteRepository(_context);
     public IDeviceTokenRepository DeviceTokens => _deviceTokens ??= new DeviceTokenRepository(_context);
+    public IOutboundReminderRepository OutboundReminders => _outboundReminders ??= new OutboundReminderRepository(_context);
+    public IAssistantActionLogRepository AssistantActionLogs => _assistantActionLogs ??= new AssistantActionLogRepository(_context);
+    public IImportedPaymentEventRepository ImportedPaymentEvents => _importedPaymentEvents ??= new ImportedPaymentEventRepository(_context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

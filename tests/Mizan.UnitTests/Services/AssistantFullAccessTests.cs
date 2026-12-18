@@ -75,6 +75,19 @@ public class AssistantFullAccessTests
             return Task.FromResult(c);
         }
 
+        public Task<WhatsAppOptInResponse> SetWhatsAppOptInAsync(Guid ownerUserId, Guid contactId, bool optIn, CancellationToken cancellationToken = default)
+        {
+            var c = Contacts.FirstOrDefault(x => x.Id == contactId) ?? new ContactResponse { Id = contactId, Name = "؟" };
+            c.WhatsAppOptIn = optIn;
+            c.WhatsAppOptInAt = optIn ? DateTime.UtcNow : null;
+            return Task.FromResult(new WhatsAppOptInResponse
+            {
+                Id = contactId,
+                WhatsAppOptIn = c.WhatsAppOptIn,
+                WhatsAppOptInAt = c.WhatsAppOptInAt
+            });
+        }
+
         public Task<ContactTransactionsResponse> GetContactTransactionsAsync(Guid ownerUserId, Guid contactId, CancellationToken cancellationToken = default)
             => Task.FromResult(new ContactTransactionsResponse { TotalTransactions = 0, Transactions = new List<TransactionResponse>() });
 

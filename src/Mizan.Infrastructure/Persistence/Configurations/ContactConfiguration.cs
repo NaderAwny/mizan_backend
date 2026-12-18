@@ -44,6 +44,15 @@ public class ContactConfiguration : IEntityTypeConfiguration<Contact>
             .HasMaxLength(254)
             .IsRequired(false);
 
+        builder.Property(c => c.WhatsAppOptIn)
+            .HasColumnName("whats_app_opt_in")
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(c => c.WhatsAppOptInAt)
+            .HasColumnName("whats_app_opt_in_at")
+            .IsRequired(false);
+
         builder.Property(c => c.IsActive)
             .HasColumnName("is_active")
             .HasDefaultValue(true)
