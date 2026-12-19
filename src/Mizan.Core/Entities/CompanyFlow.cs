@@ -33,6 +33,12 @@ public class CompanyFlow
         };
     }
 
+    public void SetEnabled(bool enabled)
+    {
+        Enabled = enabled;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     public void Update(string name, bool enabled, string definitionJson)
     {
         Name = name;

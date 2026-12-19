@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>كارت العميل — ميزان</title>
+<link rel="manifest" href="/customer-card/manifest.webmanifest">
+<link rel="icon" href="/customer-card/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#1C4A38">
+<style>
+  * { box-sizing: border-box; font-family: "Segoe UI", Tahoma, Arial, sans-serif; }
+  body { margin: 0; background: #FCFAF7; color: #2b2118; padding: 20px 16px 40px; }
+  .card { max-width: 440px; margin: 0 auto; background: #fff; border-radius: 24px;
+          box-shadow: 0 8px 30px rgba(28,74,56,.12); padding: 28px 24px; border-top: 6px solid #C57B57; }
+  .shop { color: #1C4A38; font-weight: 700; font-size: 15px; }
+  h1 { font-size: 24px; margin: 6px 0 2px; }
+  .amount { font-size: 40px; font-weight: 800; color: #A8623B; margin: 18px 0 2px; }
+  .muted { color: #7a6a5c; font-size: 14px; line-height: 1.7; }
+  .status { display: inline-block; padding: 4px 14px; border-radius: 999px; font-size: 13px;
+            background: #f3e7dc; color: #A8623B; font-weight: 700; margin-top: 10px; }
+  .status.overdue { background: #fbe3e3; color: #9c2b2b; }
+  .status.paid_all { background: #e2efe7; color: #1C4A38; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px 0; }
+  .box { background: #FCFAF7; border: 1px solid #efe3d6; border-radius: 16px; padding: 14px; text-align: center; }
+  .box b { display: block; font-size: 20px; color: #1C4A38; }
+  button { width: 100%; border: 0; border-radius: 16px; padding: 16px; font-size: 17px;
+           font-weight: 700; cursor: pointer; margin-top: 10px; }
+  .primary { background: #1C4A38; color: #fff; }
+  .copper { background: #C57B57; color: #fff; }
+  .ghost { background: #fff; color: #A8623B; border: 2px solid #e8d5c4; }
+  button:disabled { opacity: .5; }
+  #msg { margin-top: 16px; background: #e2efe7; color: #1C4A38; border-radius: 14px;
+         padding: 14px; display: none; line-height: 1.7; }
+  #err { margin-top: 16px; background: #fbe3e3; color: #9c2b2b; border-radius: 14px;
+         padding: 14px; display: none; line-height: 1.7; }
+  textarea { width: 100%; border: 1px solid #e8d5c4; border-radius: 14px; padding: 12px;
+             font-size: 15px; margin-top: 14px; resize: vertical; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="shop" id="shop">ميزان</div>
+  <h1 id="customer">أهلًا بيك</h1>
+  <div class="amount" id="amount">—</div>
+  <div class="muted" id="due"></div>
+  <span class="status" id="status">جارٍ التحميل…</span>
+  <div class="grid">
+    <div class="box"><b id="remaining">—</b>المتبقي كله (جنيه)</div>
+    <div class="box"><b id="progress">—</b>أقساط مدفوعة</div>
+  </div>
+  <div id="actions" style="display:none">
+    <button class="primary" data-reply="pay_tomorrow">هدفع بكرة</button>
+    <button class="copper" data-reply="paid">دفعت</button>
+    <button class="ghost" data-reply="circumstance">عندي ظرف</button>
+    <textarea id="note" rows="2" placeholder="ملاحظة اختيارية للمحل"></textarea>
+  </div>
+  <button class="ghost" id="pushBtn">فعّل إشعارات التذكير</button>
+  <p class="muted" id="pushNote"></p>
+  <p class="muted">على iPhone: دوس مشاركة ثم «إضافة إلى الشاشة الرئيسية» أولًا، وبعدها افتح الكارت من الشاشة وفعّل الإشعارات.</p>
+  <div id="msg"></div>
+  <div id="err"></div>
+</div>
+<script>
+const token = location.pathname.split('/').filter(Boolean).pop();
+const $ = id => document.getElementById(id);
+const statusText = { overdue: 'قسط متأخر', due_today: 'القسط ميعاده النهارده',
+                     upcoming: 'قسط قادم', paid_all: 'كل الأقساط مدفوعة، شكرًا' };
+
+async function load() {
+  try {
+    const r = await fetch('/api/customer-card/' + encodeURIComponent(token));
+    const j = await r.json();
+    if (!r.ok || !j.success) throw new Error(j.message || 'الكارت غير متاح');
+    const d = j.data;
+    $('shop').textContent = d.shopName;
+    $('customer').textContent = 'أهلًا ' + d.customerName;
+    $('amount').textContent = d.amount > 0 ? d.amount.toLocaleString('ar-EG') + ' جنيه' : 'لا يوجد قسط مستحق';
+    $('due').textContent = d.dueDate ? 'ميعاد القسط: ' + d.dueDate : '';
+    $('status').textContent = statusText[d.status] || d.status;
+    $('status').className = 'status ' + d.status;
+    $('remaining').textContent = d.remaining.toLocaleString('ar-EG');
+    $('progress').textContent = d.paidCount + ' من ' + d.totalCount;
+    $('actions').style.display = d.canReply ? 'block' : 'none';
+  } catch (e) { showErr(e.message); }
+}
+function showMsg(t) { $('msg').textContent = t; $('msg').style.display = 'block'; }
+function showErr(t) { $('err').textContent = t; $('err').style.display = 'block'; }
+
+document.querySelectorAll('[data-reply]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    document.querySelectorAll('button').forEach(b => b.disabled = true);
+    try {
+      const r = await fetch('/api/customer-card/' + encodeURIComponent(token) + '/reply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reply: btn.dataset.reply, note: $('note').value || null })
+      });
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.message || 'حصلت مشكلة، حاول تاني');
+      showMsg(j.data.message);
+      await load();
+    } catch (e) { showErr(e.message); }
+    document.querySelectorAll('button').forEach(b => b.disabled = false);
+  });
+});
+
+function urlBase64ToUint8Array(base64) {
+  const padding = '='.repeat((4 - base64.length % 4) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+
+$('pushBtn').addEventListener('click', async () => {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      $('pushNote').textContent = 'المتصفح ده لا يدعم إشعارات الويب. على iPhone أضف الكارت للشاشة الرئيسية أولًا.';
+      return;
+    }
+    const keyRes = await (await fetch('/api/customer-card/vapid-public-key')).json();
+    if (!keyRes.data || !keyRes.data.configured) {
+      $('pushNote').textContent = 'إشعارات الويب لسه غير مفعلة من المحل، لكن تقدر ترد من الكارت ده في أي وقت.';
+      return;
+    }
+    const reg = await navigator.serviceWorker.register('/customer-card/sw.js', { scope: '/customer-card/' });
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') { $('pushNote').textContent = 'لازم توافق على الإشعارات عشان توصلك التذكيرات.'; return; }
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(keyRes.data.publicKey)
+    });
+    const json = sub.toJSON();
+    const r = await fetch('/api/customer-card/' + encodeURIComponent(token) + '/push-subscription', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth })
+    });
+    if (!r.ok) throw new Error('تعذر تفعيل الإشعارات');
+    showMsg('اتفعّلت الإشعارات. هنفكرك بميعاد القسط من غير إزعاج.');
+  } catch (e) { showErr(e.message); }
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/customer-card/sw.js', { scope: '/customer-card/' }).catch(() => {});
+}
+load();
+</script>
+</body>
+</html>

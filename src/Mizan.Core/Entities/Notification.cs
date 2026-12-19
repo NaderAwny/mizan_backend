@@ -140,6 +140,28 @@ public class Notification
         };
     }
 
+    /// <summary>تنبيه من شركة ميزان لصاحب المحل (موافقة/وعد/بيانات ناقصة/ملخص).</summary>
+    public static Notification CreateCompanyAlert(
+        Guid ownerUserId, string title, string message,
+        Guid? transactionId = null, Guid? installmentId = null)
+    {
+        if (ownerUserId == Guid.Empty)
+            throw new DomainException("معرف المستخدم غير صالح");
+        return new Notification
+        {
+            Id = Guid.NewGuid(),
+            OwnerUserId = ownerUserId,
+            Type = NotificationType.InstallmentReminder,
+            Title = title.Length <= 200 ? title : title[..200],
+            Message = message.Length <= 1000 ? message : message[..1000],
+            TransactionId = transactionId,
+            InstallmentId = installmentId,
+            PeriodicReportId = null,
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        };
+    }
+
     public void MarkAsRead()
     {
         IsRead = true;

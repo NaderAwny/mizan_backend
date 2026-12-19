@@ -17,6 +17,16 @@ public interface IGeminiClient
     /// المسار الجديد (Function Calling). التنفيذ الافتراضي بيرجّع للمسار القديم،
     /// فأي كلاس اختبار (FakeGeminiClient) بيفضل يشتغل من غير تعديل.
     /// </summary>
+    /// <summary>
+    /// توليد نص حر مقيد بتعليمات النظام (شات الفلو). الافتراضي null،
+    /// فيرجع المستدعي للمنطق المحلي الآمن.
+    /// </summary>
+    Task<string?> GenerateTextAsync(
+        string systemInstruction,
+        string userText,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<string?>(null);
+
     async Task<AssistantPlan> PlanAsync(
         string text,
         AssistantContext context,

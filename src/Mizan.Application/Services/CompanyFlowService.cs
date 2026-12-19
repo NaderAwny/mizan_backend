@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Mizan.Application.DTOs.Company;
 using Mizan.Application.DTOs.CompanyFlow;
 using Mizan.Application.Interfaces;
 using Mizan.Core.Entities;
@@ -23,6 +24,9 @@ public class CompanyFlowService : ICompanyFlowService
     private static readonly HashSet<string> AllowedNodeTypes = new()
     {
         "trigger_overdue",
+        "trigger_upcoming",
+        "trigger_inactive",
+        "weekly_summary",
         "customer_card",
         "telegram",
         "gemini_reply",
@@ -32,10 +36,12 @@ public class CompanyFlowService : ICompanyFlowService
     };
 
     private readonly ICompanyFlowRepository _repository;
+    private readonly IGeminiClient? _geminiClient;
 
-    public CompanyFlowService(ICompanyFlowRepository repository)
+    public CompanyFlowService(ICompanyFlowRepository repository, IGeminiClient? geminiClient = null)
     {
         _repository = repository;
+        _geminiClient = geminiClient;
     }
 
     public async Task<CompanyFlowDto?> GetFlowAsync(
@@ -101,6 +107,92 @@ public class CompanyFlowService : ICompanyFlowService
             SampleMessage = sample,
             Recipients = recipients
         };
+    }
+
+
+    public async Task<CompanyFlowChatResponse> ChatAsync(
+        Guid ownerUserId,
+        CompanyFlowChatRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var message = (request.Message ?? string.Empty).Trim();
+        if (message.Length == 0 || message.Length > 1000)
+            throw new DomainException("اكتب طلبك للفلو في رسالة قصيرة");
+
+        var currentJson = ExtractChatFlowJson(request);
+        if (currentJson == null)
+        {
+            var saved = await _repository.GetByOwnerAsync(ownerUserId, cancellationToken);
+            currentJson = saved?.DefinitionJson ?? CompanyFlowTemplates.BuildDefinitionJson("collect-overdue");
+        }
+        ValidateDefinition(currentJson);
+
+        // Gemini الحالي مقيد: أنواع خطوات مسموحة فقط، JSON فقط، وتحقق صارم قبل القبول.
+        if (_geminiClient != null)
+        {
+            var system =
+                "أنت مساعد تعديل فلو شركة ميزان. رد بـ JSON فقط بالشكل " +
+                "{\"reply\":\"نص عربي قصير\",\"explanation\":\"شرح عربي\",\"flow\":{\"nodes\":[...],\"edges\":[...]}}. " +
+                "أنواع الخطوات المسموحة فقط: " + string.Join(", ", AllowedNodeTypes) + ". " +
+                "كل خطوة: id وtype وx وy وtitle وdescription بالعربي. الروابط from/to لخطوات موجودة. " +
+                "لا تخترع أنواعًا ولا ترسل رسائل ولا تسجل فلوس. عدّل الفلو الحالي بحسب طلب المستخدم فقط.";
+            var user = "الفلو الحالي:\n" + currentJson + "\nطلب المستخدم: " + message;
+            string? raw = null;
+            try { raw = await _geminiClient.GenerateTextAsync(system, user, cancellationToken); }
+            catch { raw = null; }
+
+            var parsed = TryParseGeminiChat(raw);
+            if (parsed != null)
+            {
+                ValidateDefinition(parsed.Value.FlowJson);
+                return BuildChatResponse(parsed.Value.Reply, parsed.Value.FlowJson, parsed.Value.Explanation, usedGemini: true);
+            }
+        }
+
+        var (newJson, reply, explanation) = CompanyFlowChatLogic.ApplyLocal(message, currentJson);
+        ValidateDefinition(newJson);
+        return BuildChatResponse(reply, newJson, explanation, usedGemini: false);
+    }
+
+    private static (string Reply, string FlowJson, string Explanation)? TryParseGeminiChat(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (!root.TryGetProperty("flow", out var flow) || flow.ValueKind != JsonValueKind.Object) return null;
+            var reply = root.TryGetProperty("reply", out var r) && r.ValueKind == JsonValueKind.String
+                ? r.GetString() ?? string.Empty : string.Empty;
+            var explanation = root.TryGetProperty("explanation", out var e) && e.ValueKind == JsonValueKind.String
+                ? e.GetString() ?? string.Empty : string.Empty;
+            if (reply.Length == 0 || reply.Length > 1000 || explanation.Length > 2000) return null;
+            return (reply, flow.GetRawText(), explanation);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static CompanyFlowChatResponse BuildChatResponse(string reply, string flowJson, string explanation, bool usedGemini)
+    {
+        using var doc = JsonDocument.Parse(flowJson);
+        return new CompanyFlowChatResponse
+        {
+            Reply = reply,
+            Flow = doc.RootElement.Clone(),
+            Explanation = string.IsNullOrWhiteSpace(explanation)
+                ? CompanyFlowChatLogic.Explain(CompanyFlowChatLogic.ParseRoot(flowJson))
+                : explanation,
+            UsedGemini = usedGemini
+        };
+    }
+
+    private static string? ExtractChatFlowJson(CompanyFlowChatRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.FlowJson)) return request.FlowJson;
+        if (request.Flow.HasValue && request.Flow.Value.ValueKind == JsonValueKind.Object)
+            return request.Flow.Value.GetRawText();
+        return null;
     }
 
     private static string ExtractDefinitionJson(SaveCompanyFlowRequest request)
@@ -186,7 +278,7 @@ public class CompanyFlowService : ICompanyFlowService
             : null;
     }
 
-    private static CompanyFlowDto ToDto(CompanyFlow flow)
+    public static CompanyFlowDto ToDto(CompanyFlow flow)
     {
         using var document = JsonDocument.Parse(flow.DefinitionJson);
         return new CompanyFlowDto

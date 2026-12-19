@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Mizan.Application.DTOs.Company;
 using Mizan.Application.DTOs.CompanyFlow;
 using Mizan.Application.Interfaces;
 
@@ -45,6 +46,16 @@ public class CompanyFlowController : BaseController
     {
         var flow = await _companyFlowService.SaveFlowAsync(CurrentUserId, request, cancellationToken);
         return Success(flow, "اتحفظ الفلو");
+    }
+
+    /// <summary>POST /api/company-flow/chat — شات تعديل الفلو (Gemini مقيد + fallback محلي)</summary>
+    [HttpPost("chat")]
+    public async Task<IActionResult> Chat(
+        [FromBody] CompanyFlowChatRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _companyFlowService.ChatAsync(CurrentUserId, request, cancellationToken);
+        return Success(result);
     }
 
     /// <summary>POST /api/company-flow/dry-run — تجربة جافة: مين كان هيتبعت له، من غير إرسال</summary>

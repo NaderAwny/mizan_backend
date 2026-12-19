@@ -172,6 +172,52 @@ public class GeminiClient : IGeminiClient
         return ParseGeminiResponse(json);
     }
 
+    /// <summary>توليد نص مقيد (شات الفلو): JSON فقط بحسب تعليمات النظام، أو null عند غياب المفتاح/الفشل.</summary>
+    public async Task<string?> GenerateTextAsync(
+        string systemInstruction,
+        string userText,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+            return null;
+
+        var requestBody = new
+        {
+            systemInstruction = new { parts = new[] { new { text = systemInstruction } } },
+            contents = new[] { new { role = "user", parts = new[] { new { text = userText } } } },
+            generationConfig = new { temperature = 0.1, responseMimeType = "application/json" }
+        };
+
+        var (json, _) = await SendAsync(requestBody, cancellationToken);
+        if (json == null) return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("candidates", out var candidates) || candidates.GetArrayLength() == 0)
+                return null;
+            if (!candidates[0].TryGetProperty("content", out var content) ||
+                !content.TryGetProperty("parts", out var parts))
+                return null;
+            var sb = new StringBuilder();
+            foreach (var part in parts.EnumerateArray())
+            {
+                if (part.TryGetProperty("thought", out var th) && th.ValueKind == JsonValueKind.True)
+                    continue;
+                if (part.TryGetProperty("text", out var t))
+                    sb.Append(t.GetString());
+            }
+            var text = sb.ToString().Trim();
+            return text.Length == 0 ? null : text;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to parse Gemini text response.");
+            return null;
+        }
+    }
+
     // ───────────────────────── إرسال الطلب (مشترك) ─────────────────────────
 
     private string RequestUrl()

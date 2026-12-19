@@ -18,6 +18,8 @@ using Mizan.Infrastructure.Services.Auth;
 using Mizan.Infrastructure.Services.Email;
 using Mizan.Infrastructure.Services.Push;
 using Mizan.Application.DTOs.Assistant;
+using Mizan.Application.DTOs.Company;
+using Mizan.Infrastructure.Services.Company;
 using Mizan.Infrastructure.Services.Gemini;
 
 using Asp.Versioning;
@@ -114,6 +116,7 @@ builder.Services.AddScoped<IInstallmentReminderLogRepository, InstallmentReminde
 builder.Services.AddScoped<IPeriodicReportRepository, PeriodicReportRepository>();
 builder.Services.AddScoped<IDeviceTokenRepository, DeviceTokenRepository>();
 builder.Services.AddScoped<ICompanyFlowRepository, CompanyFlowRepository>();
+builder.Services.AddScoped<Mizan.Core.Interfaces.ICompanyRepository, CompanyRepository>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 // 5. Dependency Injection - Application Services & Email Configuration
@@ -126,6 +129,16 @@ builder.Services.AddScoped<IDeviceTokenService, DeviceTokenService>();
 builder.Services.AddScoped<IPeriodicReportService, PeriodicReportService>();
 builder.Services.AddScoped<IVoiceNoteService, VoiceNoteService>();
 builder.Services.AddScoped<ICompanyFlowService, CompanyFlowService>();
+builder.Services.Configure<CompanyOptions>(builder.Configuration.GetSection(CompanyOptions.SectionName));
+builder.Services.Configure<TelegramOptions>(builder.Configuration.GetSection(TelegramOptions.SectionName));
+builder.Services.Configure<WebPushOptions>(builder.Configuration.GetSection(WebPushOptions.SectionName));
+builder.Services.AddHttpClient<ITelegramSender, TelegramSender>();
+builder.Services.AddHttpClient<IWebPushSender, VapidWebPushSender>();
+builder.Services.AddScoped<CompanyReplyHandler>();
+builder.Services.AddScoped<ICompanyService, CompanyService>();
+builder.Services.AddScoped<ICustomerCardService, CustomerCardService>();
+builder.Services.AddScoped<ITelegramService, TelegramService>();
+builder.Services.AddScoped<ICompanyEngine, CompanyEngineService>();
 builder.Services.AddScoped<IInstallmentDashboardService, InstallmentDashboardService>();
 builder.Services.AddScoped<IFileStorageService, Mizan.Infrastructure.Storage.LocalFileStorageService>();
 #pragma warning disable CS0618 // ReportPdfGenerator marked obsolete but still registered for backward compat
@@ -221,6 +234,7 @@ builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.Remind
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.ReminderCheckService>();
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.PeriodicReportEmailRetryService>();
 builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.AssistantSessionCleanupWorker>();
+builder.Services.AddHostedService<Mizan.Infrastructure.BackgroundServices.CompanyEngineWorker>();
 
 // 6. JWT Authentication & Strict Key Validation
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -320,6 +334,19 @@ builder.Services.AddRateLimiter(options =>
     {
         var ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var limit = builder.Environment.IsEnvironment("Testing") ? 2000 : 100;
+        return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = limit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+    });
+
+    // Public customer-card / telegram webhook: 30 requests/minute per IP
+    options.AddPolicy<string>("PublicCardPolicy", context =>
+    {
+        var ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var limit = builder.Environment.IsEnvironment("Testing") ? 2000 : 30;
         return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = limit,

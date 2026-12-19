@@ -32,6 +32,7 @@ public partial class AssistantService : IAssistantService
     private readonly INotificationService? _notificationService;
     private readonly IContactService? _contactService;
     private readonly IVoiceNoteService? _voiceNoteService;
+    private readonly ICompanyFlowService? _companyFlowService;
 
     public AssistantService(
         IAssistantSessionStore sessionStore,
@@ -44,7 +45,8 @@ public partial class AssistantService : IAssistantService
         ILogger<AssistantService> logger,
         INotificationService? notificationService = null,
         IContactService? contactService = null,
-        IVoiceNoteService? voiceNoteService = null)
+        IVoiceNoteService? voiceNoteService = null,
+        ICompanyFlowService? companyFlowService = null)
     {
         _sessionStore = sessionStore;
         _geminiClient = geminiClient;
@@ -57,6 +59,7 @@ public partial class AssistantService : IAssistantService
         _notificationService = notificationService;
         _contactService = contactService;
         _voiceNoteService = voiceNoteService;
+        _companyFlowService = companyFlowService;
     }
 
     public async Task<SessionDto> StartSessionAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -137,6 +140,15 @@ public partial class AssistantService : IAssistantService
             !state.PendingAction.IsExecutionResultRetained(DateTime.UtcNow, _options.PendingActionRetentionMinutes))
         {
             state.PendingAction = null;
+        }
+
+        // 1ب. يا ميزان متعدد الطلبات: خطة خطوات/سؤال ناقص/تأكيد — parser محلي آمن قبل Gemini
+        var multiResponse = await TryHandleMultiAsync(session, state, userId, shopId, text, cancellationToken);
+        if (multiResponse != null)
+        {
+            multiResponse.SessionReset = sessionReset;
+            multiResponse.SessionId = session.Id;
+            return await SaveSessionAndReturnAsync(session, state, text, multiResponse, cancellationToken);
         }
 
         // 2. Prepare Lightweight Context
@@ -267,8 +279,39 @@ public partial class AssistantService : IAssistantService
 
         response.SessionReset = sessionReset;
         response.SessionId = session.Id;
+        EnrichResponse(response, state);
 
         return await SaveSessionAndReturnAsync(session, state, text, response, cancellationToken);
+    }
+
+    /// <summary>حقول اختيارية: خطوات ظاهرة وسؤال معلق وحاجة لتأكيد — دون كسر العملاء الحاليين.</summary>
+    private static void EnrichResponse(AssistantResponse response, SessionState state)
+    {
+        response.NeedsConfirmation = response.PendingAction != null ||
+            response.Type == "confirmation" || (state.MultiPlan?.AwaitingConfirmation ?? false);
+        if (response.Type is "question" or "clarification")
+            response.PendingQuestion ??= response.Message;
+        response.Steps ??= new List<AssistantStepDto>
+        {
+            new()
+            {
+                Title = response.Type switch
+                {
+                    "confirmation" => "تأكيد قبل التنفيذ",
+                    "question" or "clarification" => "سؤال عن معلومة ناقصة",
+                    "success" => "تنفيذ الطلب",
+                    "error" => "تعذر التنفيذ",
+                    _ => "الرد على طلبك"
+                },
+                Status = response.Type switch
+                {
+                    "confirmation" or "question" or "clarification" => "waiting",
+                    "error" => "failed",
+                    _ => "done"
+                },
+                Result = response.Type == "answer" ? null : response.Message
+            }
+        };
     }
 
     private AssistantResponse HandleCancelPending(AssistantSession session, SessionState state)

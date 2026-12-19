@@ -8,6 +8,31 @@ public class SessionState
     public PendingChoice? PendingChoice { get; set; }
     public LastResultRefs? LastResultRefs { get; set; }
     public LastQueryInfo? LastQuery { get; set; }
+    public AssistantMultiPlan? MultiPlan { get; set; }
+}
+
+/// <summary>خطة متعددة الخطوات محفوظة في الجلسة لتكمل بعد سؤال عن الناقص أو تأكيد.</summary>
+public class AssistantMultiPlan
+{
+    public List<AssistantMultiStep> Steps { get; set; } = new();
+    public string? PendingQuestion { get; set; }
+    public string? AwaitingField { get; set; }
+    public bool AwaitingConfirmation { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class AssistantMultiStep
+{
+    public string Kind { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Status { get; set; } = "pending";
+    public string? ContactName { get; set; }
+    public Guid? ContactId { get; set; }
+    public string? PhoneNumber { get; set; }
+    public string? Email { get; set; }
+    public decimal? Amount { get; set; }
+    public int? InstallmentsCount { get; set; }
+    public string? Result { get; set; }
 }
 
 public class PendingAction
