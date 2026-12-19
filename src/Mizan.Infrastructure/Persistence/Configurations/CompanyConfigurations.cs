@@ -122,7 +122,7 @@ public class TelegramLinkConfiguration : IEntityTypeConfiguration<TelegramLink>
 {
     public void Configure(EntityTypeBuilder<TelegramLink> builder)
     {
-        builder.ToTable("telegram_links");
+        builder.ToTable("company_telegram_links");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(x => x.OwnerUserId).HasColumnName("owner_user_id").IsRequired();
