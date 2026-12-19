@@ -1,6 +1,7 @@
 using Mizan.Application.DTOs.Notifications;
 using Mizan.Application.Interfaces;
 using Mizan.Core.Entities;
+using Mizan.Core.Enums;
 using Mizan.Core.Exceptions;
 using Mizan.Core.Interfaces;
 
@@ -70,7 +71,11 @@ public class NotificationService : INotificationService
     private static NotificationResponse MapToResponse(Notification notification) => new()
     {
         Id = notification.Id,
-        Type = notification.Type,
+        // صفوف قديمة من نسخ أحدث قد تحمل نوعًا غير معروف هنا؛ نعرضه كنوع عام
+        // بدل أن يفشل تسلسل الرد كله، دون تعديل البيانات المخزنة.
+        Type = Enum.IsDefined(notification.Type)
+            ? notification.Type
+            : NotificationType.InstallmentReminder,
         Title = notification.Title,
         Message = notification.Message,
         TransactionId = notification.TransactionId,
