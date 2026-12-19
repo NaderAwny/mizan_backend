@@ -113,6 +113,7 @@ builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<IInstallmentReminderLogRepository, InstallmentReminderLogRepository>();
 builder.Services.AddScoped<IPeriodicReportRepository, PeriodicReportRepository>();
 builder.Services.AddScoped<IDeviceTokenRepository, DeviceTokenRepository>();
+builder.Services.AddScoped<ICompanyFlowRepository, CompanyFlowRepository>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 // 5. Dependency Injection - Application Services & Email Configuration
@@ -124,6 +125,7 @@ builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IDeviceTokenService, DeviceTokenService>();
 builder.Services.AddScoped<IPeriodicReportService, PeriodicReportService>();
 builder.Services.AddScoped<IVoiceNoteService, VoiceNoteService>();
+builder.Services.AddScoped<ICompanyFlowService, CompanyFlowService>();
 builder.Services.AddScoped<IInstallmentDashboardService, InstallmentDashboardService>();
 builder.Services.AddScoped<IFileStorageService, Mizan.Infrastructure.Storage.LocalFileStorageService>();
 #pragma warning disable CS0618 // ReportPdfGenerator marked obsolete but still registered for backward compat
