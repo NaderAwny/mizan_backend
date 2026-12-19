@@ -11,187 +11,131 @@ namespace Mizan.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.CreateTable(
-                name: "agent_approvals",
-                columns: table => new
-                {
-                    id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    owner_user_id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    source = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
-                    summary = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: false),
-                    payload_json = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    status = table.Column<int>(type: "int", nullable: false),
-                    decided_by_chat_id = table.Column<long>(type: "bigint", nullable: true),
-                    decided_at = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    created_at = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    updated_at = table.Column<DateTime>(type: "datetime2", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_agent_approvals", x => x.id);
-                    table.ForeignKey(
-                        name: "FK_agent_approvals_users_owner_user_id",
-                        column: x => x.owner_user_id,
-                        principalTable: "users",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
-                });
+            // SQL خام محمي بتحقق وجود بدل CreateTable: أول تشغيل على السيرفر
+            // عمل agent_approvals وagent_settings وبعدين وقع بخطأ 1785
+            // (multiple cascade paths) عند collection_promises، فالـ migration
+            // ما اتسجلتش وإعادة التشغيل لازم تكمل فوق الجدولين الموجودين
+            // من غير ما تمس بياناتهم. وعلاقة العميل هنا NO ACTION بدل
+            // SET NULL لنفس سبب 1785 (حذف صاحب المحل بيكاسكيد لعملائه).
+            migrationBuilder.Sql(@"
+-- إصلاح 1785 + إعادة تشغيل آمنة: أول محاولة عملت agent_approvals و
+-- agent_settings وبعدين وقعت عند collection_promises (multiple cascade
+-- paths) فالـ migration ما اتسجلتش. كل إنشاء هنا محمي بتحقق وجود،
+-- فإعادة التشغيل على قاعدة فيها الجدولين بتكمل من غير ما تمس بيانات.
+-- علاقة العميل في collection_promises بقت NO ACTION (ClientSetNull في
+-- الموديل) بدل SET NULL، لأن حذف صاحب المحل بيكاسكيد لعملائه أصلاً.
 
-            migrationBuilder.CreateTable(
-                name: "agent_settings",
-                columns: table => new
-                {
-                    id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    owner_user_id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    mode = table.Column<int>(type: "int", nullable: false),
-                    max_postpone_days = table.Column<int>(type: "int", nullable: false),
-                    max_discount_percent = table.Column<decimal>(type: "decimal(5,2)", precision: 5, scale: 2, nullable: false),
-                    do_not_contact_json = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    created_at = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    updated_at = table.Column<DateTime>(type: "datetime2", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_agent_settings", x => x.id);
-                    table.ForeignKey(
-                        name: "FK_agent_settings_users_owner_user_id",
-                        column: x => x.owner_user_id,
-                        principalTable: "users",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
-                });
+IF OBJECT_ID(N'[agent_approvals]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [agent_approvals] (
+        [id] uniqueidentifier NOT NULL,
+        [owner_user_id] uniqueidentifier NOT NULL,
+        [source] nvarchar(50) NOT NULL,
+        [summary] nvarchar(1000) NOT NULL,
+        [payload_json] nvarchar(max) NULL,
+        [status] int NOT NULL,
+        [decided_by_chat_id] bigint NULL,
+        [decided_at] datetime2 NULL,
+        [created_at] datetime2 NOT NULL,
+        [updated_at] datetime2 NOT NULL,
+        CONSTRAINT [PK_agent_approvals] PRIMARY KEY ([id]),
+        CONSTRAINT [FK_agent_approvals_users_owner_user_id] FOREIGN KEY ([owner_user_id]) REFERENCES [users] ([id]) ON DELETE CASCADE
+    );
+END;
 
-            migrationBuilder.CreateTable(
-                name: "collection_promises",
-                columns: table => new
-                {
-                    id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    owner_user_id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    contact_id = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
-                    contact_name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
-                    phone_number = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: true),
-                    installment_id = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
-                    amount = table.Column<decimal>(type: "decimal(18,2)", precision: 18, scale: 2, nullable: false),
-                    promised_date = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    status = table.Column<int>(type: "int", nullable: false),
-                    note = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
-                    created_at = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    updated_at = table.Column<DateTime>(type: "datetime2", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_collection_promises", x => x.id);
-                    table.ForeignKey(
-                        name: "FK_collection_promises_contacts_contact_id",
-                        column: x => x.contact_id,
-                        principalTable: "contacts",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.SetNull);
-                    table.ForeignKey(
-                        name: "FK_collection_promises_installments_installment_id",
-                        column: x => x.installment_id,
-                        principalTable: "installments",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.SetNull);
-                    table.ForeignKey(
-                        name: "FK_collection_promises_users_owner_user_id",
-                        column: x => x.owner_user_id,
-                        principalTable: "users",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
-                });
+IF OBJECT_ID(N'[agent_settings]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [agent_settings] (
+        [id] uniqueidentifier NOT NULL,
+        [owner_user_id] uniqueidentifier NOT NULL,
+        [mode] int NOT NULL,
+        [max_postpone_days] int NOT NULL,
+        [max_discount_percent] decimal(5,2) NOT NULL,
+        [do_not_contact_json] nvarchar(max) NOT NULL,
+        [created_at] datetime2 NOT NULL,
+        [updated_at] datetime2 NOT NULL,
+        CONSTRAINT [PK_agent_settings] PRIMARY KEY ([id]),
+        CONSTRAINT [FK_agent_settings_users_owner_user_id] FOREIGN KEY ([owner_user_id]) REFERENCES [users] ([id]) ON DELETE CASCADE
+    );
+END;
 
-            migrationBuilder.CreateTable(
-                name: "telegram_link_codes",
-                columns: table => new
-                {
-                    id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    owner_user_id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    code_hash = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
-                    expires_at = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    used_at = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    created_at = table.Column<DateTime>(type: "datetime2", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_telegram_link_codes", x => x.id);
-                    table.ForeignKey(
-                        name: "FK_telegram_link_codes_users_owner_user_id",
-                        column: x => x.owner_user_id,
-                        principalTable: "users",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
-                });
+IF OBJECT_ID(N'[collection_promises]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [collection_promises] (
+        [id] uniqueidentifier NOT NULL,
+        [owner_user_id] uniqueidentifier NOT NULL,
+        [contact_id] uniqueidentifier NULL,
+        [contact_name] nvarchar(100) NOT NULL,
+        [phone_number] nvarchar(20) NULL,
+        [installment_id] uniqueidentifier NULL,
+        [amount] decimal(18,2) NOT NULL,
+        [promised_date] datetime2 NOT NULL,
+        [status] int NOT NULL,
+        [note] nvarchar(500) NULL,
+        [created_at] datetime2 NOT NULL,
+        [updated_at] datetime2 NOT NULL,
+        CONSTRAINT [PK_collection_promises] PRIMARY KEY ([id]),
+        CONSTRAINT [FK_collection_promises_contacts_contact_id] FOREIGN KEY ([contact_id]) REFERENCES [contacts] ([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_collection_promises_installments_installment_id] FOREIGN KEY ([installment_id]) REFERENCES [installments] ([id]) ON DELETE SET NULL,
+        CONSTRAINT [FK_collection_promises_users_owner_user_id] FOREIGN KEY ([owner_user_id]) REFERENCES [users] ([id]) ON DELETE CASCADE
+    );
+END;
 
-            migrationBuilder.CreateTable(
-                name: "telegram_links",
-                columns: table => new
-                {
-                    id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    owner_user_id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    chat_id = table.Column<long>(type: "bigint", nullable: false),
-                    username = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
-                    linked_at = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    updated_at = table.Column<DateTime>(type: "datetime2", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_telegram_links", x => x.id);
-                    table.ForeignKey(
-                        name: "FK_telegram_links_users_owner_user_id",
-                        column: x => x.owner_user_id,
-                        principalTable: "users",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
-                });
+IF OBJECT_ID(N'[telegram_link_codes]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [telegram_link_codes] (
+        [id] uniqueidentifier NOT NULL,
+        [owner_user_id] uniqueidentifier NOT NULL,
+        [code_hash] nvarchar(64) NOT NULL,
+        [expires_at] datetime2 NOT NULL,
+        [used_at] datetime2 NULL,
+        [created_at] datetime2 NOT NULL,
+        CONSTRAINT [PK_telegram_link_codes] PRIMARY KEY ([id]),
+        CONSTRAINT [FK_telegram_link_codes_users_owner_user_id] FOREIGN KEY ([owner_user_id]) REFERENCES [users] ([id]) ON DELETE CASCADE
+    );
+END;
 
-            migrationBuilder.CreateIndex(
-                name: "ix_agent_approvals_owner_status",
-                table: "agent_approvals",
-                columns: new[] { "owner_user_id", "status" });
+IF OBJECT_ID(N'[telegram_links]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [telegram_links] (
+        [id] uniqueidentifier NOT NULL,
+        [owner_user_id] uniqueidentifier NOT NULL,
+        [chat_id] bigint NOT NULL,
+        [username] nvarchar(100) NULL,
+        [linked_at] datetime2 NOT NULL,
+        [updated_at] datetime2 NOT NULL,
+        CONSTRAINT [PK_telegram_links] PRIMARY KEY ([id]),
+        CONSTRAINT [FK_telegram_links_users_owner_user_id] FOREIGN KEY ([owner_user_id]) REFERENCES [users] ([id]) ON DELETE CASCADE
+    );
+END;
 
-            migrationBuilder.CreateIndex(
-                name: "ix_agent_settings_owner_user_id",
-                table: "agent_settings",
-                column: "owner_user_id",
-                unique: true);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_agent_approvals_owner_status' AND object_id = OBJECT_ID(N'[agent_approvals]'))
+    CREATE INDEX [ix_agent_approvals_owner_status] ON [agent_approvals] ([owner_user_id], [status]);
 
-            migrationBuilder.CreateIndex(
-                name: "IX_collection_promises_contact_id",
-                table: "collection_promises",
-                column: "contact_id");
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_agent_settings_owner_user_id' AND object_id = OBJECT_ID(N'[agent_settings]'))
+    CREATE UNIQUE INDEX [ix_agent_settings_owner_user_id] ON [agent_settings] ([owner_user_id]);
 
-            migrationBuilder.CreateIndex(
-                name: "IX_collection_promises_installment_id",
-                table: "collection_promises",
-                column: "installment_id");
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_collection_promises_contact_id' AND object_id = OBJECT_ID(N'[collection_promises]'))
+    CREATE INDEX [IX_collection_promises_contact_id] ON [collection_promises] ([contact_id]);
 
-            migrationBuilder.CreateIndex(
-                name: "ix_collection_promises_owner_created",
-                table: "collection_promises",
-                columns: new[] { "owner_user_id", "created_at" });
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_collection_promises_installment_id' AND object_id = OBJECT_ID(N'[collection_promises]'))
+    CREATE INDEX [IX_collection_promises_installment_id] ON [collection_promises] ([installment_id]);
 
-            migrationBuilder.CreateIndex(
-                name: "ix_telegram_link_codes_code_hash",
-                table: "telegram_link_codes",
-                column: "code_hash");
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_collection_promises_owner_created' AND object_id = OBJECT_ID(N'[collection_promises]'))
+    CREATE INDEX [ix_collection_promises_owner_created] ON [collection_promises] ([owner_user_id], [created_at]);
 
-            migrationBuilder.CreateIndex(
-                name: "ix_telegram_link_codes_owner_user_id",
-                table: "telegram_link_codes",
-                column: "owner_user_id");
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_telegram_link_codes_code_hash' AND object_id = OBJECT_ID(N'[telegram_link_codes]'))
+    CREATE INDEX [ix_telegram_link_codes_code_hash] ON [telegram_link_codes] ([code_hash]);
 
-            migrationBuilder.CreateIndex(
-                name: "ix_telegram_links_chat_id",
-                table: "telegram_links",
-                column: "chat_id",
-                unique: true);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_telegram_link_codes_owner_user_id' AND object_id = OBJECT_ID(N'[telegram_link_codes]'))
+    CREATE INDEX [ix_telegram_link_codes_owner_user_id] ON [telegram_link_codes] ([owner_user_id]);
 
-            migrationBuilder.CreateIndex(
-                name: "ix_telegram_links_owner_user_id",
-                table: "telegram_links",
-                column: "owner_user_id",
-                unique: true);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_telegram_links_chat_id' AND object_id = OBJECT_ID(N'[telegram_links]'))
+    CREATE UNIQUE INDEX [ix_telegram_links_chat_id] ON [telegram_links] ([chat_id]);
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_telegram_links_owner_user_id' AND object_id = OBJECT_ID(N'[telegram_links]'))
+    CREATE UNIQUE INDEX [ix_telegram_links_owner_user_id] ON [telegram_links] ([owner_user_id]);
+");
         }
 
         /// <inheritdoc />

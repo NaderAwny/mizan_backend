@@ -34,10 +34,13 @@ public class CollectionPromiseConfiguration : IEntityTypeConfiguration<Collectio
             .HasForeignKey(p => p.OwnerUserId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // NoAction في قاعدة البيانات: SetNull هنا مع Cascade صاحب المحل
+        // بيعمل multiple cascade paths في SQL Server (خطأ 1785) لأن حذف
+        // صاحب المحل بيكاسكيد لعملائه. ClientSetNull بيصفّر الرابط من التطبيق.
         builder.HasOne(p => p.Contact)
             .WithMany()
             .HasForeignKey(p => p.ContactId)
-            .OnDelete(DeleteBehavior.SetNull);
+            .OnDelete(DeleteBehavior.ClientSetNull);
 
         builder.HasOne(p => p.Installment)
             .WithMany()

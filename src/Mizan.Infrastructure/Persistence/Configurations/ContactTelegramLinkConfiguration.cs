@@ -34,9 +34,12 @@ public class ContactTelegramLinkConfiguration : IEntityTypeConfiguration<Contact
             .HasForeignKey(l => l.OwnerUserId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // NoAction: Cascade هنا مع Cascade صاحب المحل بيعمل multiple
+        // cascade paths في SQL Server (خطأ 1785) لأن حذف صاحب المحل
+        // بيكاسكيد لعملائه أصلاً.
         builder.HasOne(l => l.Contact)
             .WithMany()
             .HasForeignKey(l => l.ContactId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.NoAction);
     }
 }

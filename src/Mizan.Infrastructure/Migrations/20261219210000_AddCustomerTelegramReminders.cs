@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -37,7 +37,7 @@ namespace Mizan.Infrastructure.Migrations
                         column: x => x.contact_id,
                         principalTable: "contacts",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.NoAction);
                     table.ForeignKey(
                         name: "FK_collection_reminder_logs_installments_installment_id",
                         column: x => x.installment_id,
@@ -73,7 +73,7 @@ namespace Mizan.Infrastructure.Migrations
                         column: x => x.contact_id,
                         principalTable: "contacts",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.NoAction);
                     table.ForeignKey(
                         name: "FK_contact_telegram_link_tokens_users_owner_user_id",
                         column: x => x.owner_user_id,
@@ -105,7 +105,7 @@ namespace Mizan.Infrastructure.Migrations
                         column: x => x.contact_id,
                         principalTable: "contacts",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.NoAction);
                     table.ForeignKey(
                         name: "FK_contact_telegram_links_users_owner_user_id",
                         column: x => x.owner_user_id,
