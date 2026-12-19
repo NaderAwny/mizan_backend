@@ -13,4 +13,7 @@ public class ContactLookupDto
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>رقم العميل المسجل (محلي بس — مش بيتبعت لـ Gemini) للتحقق قبل المتابعة/التذكير.</summary>
+    public string? PhoneNumber { get; set; }
 }

@@ -199,6 +199,10 @@ public class AuthServiceTests
         public IPeriodicReportRepository PeriodicReports => _inner.PeriodicReports;
         public IVoiceNoteRepository VoiceNotes => _inner.VoiceNotes;
         public IDeviceTokenRepository DeviceTokens => _inner.DeviceTokens;
+        public IAgentSettingsRepository AgentSettings => _inner.AgentSettings;
+        public ICollectionPromiseRepository CollectionPromises => _inner.CollectionPromises;
+        public ITelegramRepository Telegram => _inner.Telegram;
+        public ICollectionReminderRepository CollectionReminders => _inner.CollectionReminders;
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
@@ -265,6 +269,10 @@ public class AuthServiceTests
         public IPeriodicReportRepository PeriodicReports => _inner.PeriodicReports;
         public IVoiceNoteRepository VoiceNotes => _inner.VoiceNotes;
         public IDeviceTokenRepository DeviceTokens => _inner.DeviceTokens;
+        public IAgentSettingsRepository AgentSettings => _inner.AgentSettings;
+        public ICollectionPromiseRepository CollectionPromises => _inner.CollectionPromises;
+        public ITelegramRepository Telegram => _inner.Telegram;
+        public ICollectionReminderRepository CollectionReminders => _inner.CollectionReminders;
 
         public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {

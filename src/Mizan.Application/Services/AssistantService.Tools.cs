@@ -74,7 +74,13 @@ public partial class AssistantService
         {
             Type = "answer",
             Message = string.Join("\n\n", results.Select(x => x.Message)),
-            Data = results.Select(x => x.Data).ToList()
+            Data = results.Select(x => x.Data).ToList(),
+            Steps = calls.Take(MaxToolsPerTurn).Select(c => new AssistantStepDto
+            {
+                Title = ToolTitle(c.Name),
+                Agent = ToolAgent(c.Name),
+                Status = "done"
+            }).ToList()
         };
     }
 

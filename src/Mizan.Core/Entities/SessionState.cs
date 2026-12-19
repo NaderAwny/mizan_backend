@@ -8,6 +8,43 @@ public class SessionState
     public PendingChoice? PendingChoice { get; set; }
     public LastResultRefs? LastResultRefs { get; set; }
     public LastQueryInfo? LastQuery { get; set; }
+
+    /// <summary>سلسلة مهام متعددة شغالة حالياً (عقل المدير) — null لو مفيش سلسلة.</summary>
+    public TaskChain? Chain { get; set; }
+}
+
+/// <summary>
+/// سلسلة مهام طلبها صاحب المحل في رسالة واحدة. الخطوات بتتنفذ بالترتيب،
+/// وكل خطوة كتابة بتقف عند بطاقة التأكيد الحالية (PendingAction) قبل ما اللي بعدها تبدأ.
+/// الحالة دي بتتحفظ جوه state_json فمفيش migration ليها.
+/// </summary>
+public class TaskChain
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public List<TaskChainStep> Steps { get; set; } = new();
+    public int CurrentIndex { get; set; }
+}
+
+public class TaskChainStep
+{
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>manager | collections | sales | support | accountant</summary>
+    public string Agent { get; set; } = "manager";
+
+    /// <summary>pending | collecting | awaiting_confirmation | done | cancelled | failed | skipped</summary>
+    public string Status { get; set; } = "pending";
+
+    /// <summary>أداة قراءة (لو الخطوة استعلام) — null لخطوات الكتابة.</summary>
+    public string? ToolName { get; set; }
+    public string? ToolArgsJson { get; set; }
+
+    // خطوة كتابة: نفس حقول الأمر المحلّل عشان تتعاد على نفس مسار التأكيد
+    public AssistantIntent Intent { get; set; } = AssistantIntent.Unknown;
+    public TransactionType? TransactionType { get; set; }
+    public PaymentMethod? PaymentMethod { get; set; }
+    public PendingActionPayload Payload { get; set; } = new();
+    public string? ResultMessage { get; set; }
 }
 
 public class PendingAction
@@ -53,6 +90,9 @@ public class PendingActionPayload
     public DateTime? FirstInstallmentDate { get; set; }
     public InstallmentFrequency? InstallmentFrequency { get; set; }
     public List<CustomInstallmentDraft>? CustomInstallments { get; set; }
+
+    /// <summary>true لو العميل مش موجود وهنضيفه (برقم صحيح) ضمن نفس التأكيد قبل التنفيذ.</summary>
+    public bool NeedsNewContact { get; set; }
 }
 
 public class CustomInstallmentDraft

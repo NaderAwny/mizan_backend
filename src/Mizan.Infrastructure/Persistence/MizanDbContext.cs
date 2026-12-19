@@ -23,6 +23,14 @@ public class MizanDbContext : DbContext
     public DbSet<VoiceNote> VoiceNotes => Set<VoiceNote>();
     public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
     public DbSet<AssistantSession> AssistantSessions => Set<AssistantSession>();
+    public DbSet<AgentSettings> AgentSettings => Set<AgentSettings>();
+    public DbSet<CollectionPromise> CollectionPromises => Set<CollectionPromise>();
+    public DbSet<TelegramLink> TelegramLinks => Set<TelegramLink>();
+    public DbSet<TelegramLinkCode> TelegramLinkCodes => Set<TelegramLinkCode>();
+    public DbSet<AgentApproval> AgentApprovals => Set<AgentApproval>();
+    public DbSet<ContactTelegramLink> ContactTelegramLinks => Set<ContactTelegramLink>();
+    public DbSet<ContactTelegramLinkToken> ContactTelegramLinkTokens => Set<ContactTelegramLinkToken>();
+    public DbSet<CollectionReminderLog> CollectionReminderLogs => Set<CollectionReminderLog>();
 
     // Restore DateTimeKind.Utc for every DateTime/DateTime? read back from SQL Server (datetime2
     // does not store Kind, so values come back Unspecified and would otherwise serialize without a

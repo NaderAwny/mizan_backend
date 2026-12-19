@@ -44,6 +44,7 @@ public class ExceptionHandlingMiddleware
             DomainException domain => ((int)HttpStatusCode.BadRequest, domain.Message),
             UnauthorizedException unauthorized => ((int)HttpStatusCode.Unauthorized, unauthorized.Message),
             ForbiddenException forbidden => ((int)HttpStatusCode.Forbidden, forbidden.Message),
+            TooManyRequestsException tooMany => ((int)HttpStatusCode.TooManyRequests, tooMany.Message),
             _ => ((int)HttpStatusCode.InternalServerError, _env.IsDevelopment() ? exception.Message : "حدث خطأ غير متوقع في الخادم")
         };
 

@@ -32,6 +32,26 @@ public class InstallmentRepository : IInstallmentRepository
             .FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Installment>> GetOpenByContactAsync(
+        Guid ownerUserId,
+        Guid contactId,
+        int take = 50,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbSet
+            .Include(i => i.Transaction)
+            .Where(i => i.Status != InstallmentStatus.Paid
+                        && i.Status != InstallmentStatus.Voided
+                        && i.Transaction != null
+                        && i.Transaction.IsActive
+                        && i.Transaction.OwnerUserId == ownerUserId
+                        && i.Transaction.ContactId == contactId)
+            .OrderBy(i => i.DueDate)
+            .ThenBy(i => i.InstallmentNumber)
+            .Take(take > 0 ? take : 50)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Installment>> GetPendingByDueRangeAsync(
         DateTime startUtc,
         DateTime endUtcExclusive,

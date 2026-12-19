@@ -142,7 +142,7 @@ public partial class AssistantService : IAssistantService
         // 2. Prepare Lightweight Context
         var egyptToday = EgyptTime.TodayLocal();
         (var contactsList, _) = await _unitOfWork.Contacts.GetPagedByOwnerAsync(userId, 1, 500, null, cancellationToken);
-        var contactLookups = contactsList.Select(c => new ContactLookupDto { Id = c.Id, Name = c.Name }).ToList();
+        var contactLookups = contactsList.Select(c => new ContactLookupDto { Id = c.Id, Name = c.Name, PhoneNumber = c.PhoneNumber }).ToList();
 
         var assistantContext = new AssistantContext
         {
@@ -159,6 +159,22 @@ public partial class AssistantService : IAssistantService
 
         // 3. Plan with Gemini (tool-calling)
         var plan = await _geminiClient.PlanAsync(text, assistantContext, history, state, cancellationToken);
+
+        var effectiveActions = plan.EffectiveActions();
+        var isMultiTask = plan.OrderedItems.Count > 1 ||
+                          effectiveActions.Count > 1 ||
+                          (plan.Tools.Count > 0 && effectiveActions.Count > 0);
+
+        if (isMultiTask)
+        {
+            // عقل المدير: كذا مهمة في طلب واحد = سلسلة بتشيك ليست،
+            // وكل خطوة كتابة بتقف عند تأكيد صاحب المحل قبل اللي بعدها.
+            var chainResponse = await StartChainAsync(
+                state, plan, contactLookups, shopId, userId, cancellationToken);
+            chainResponse.SessionReset = sessionReset;
+            chainResponse.SessionId = session.Id;
+            return await SaveSessionAndReturnAsync(session, state, text, chainResponse, cancellationToken);
+        }
 
         if (plan.Tools.Count > 0)
         {
@@ -231,6 +247,17 @@ public partial class AssistantService : IAssistantService
             });
         }
 
+        // إجابة قصيرة على سؤال ناقص (رقم/بيع-شراء/كاش-آجل) بتتكمل حتمياً من النص
+        EnrichParsedFromText(parsed, text, state);
+
+        // طلب جديد صريح أثناء سلسلة واقفة = إلغاء السلسلة القديمة
+        if (state.Chain != null &&
+            parsed.FollowUpType == FollowUpType.None &&
+            parsed.Intent != AssistantIntent.Unknown)
+        {
+            CancelChain(state);
+        }
+
         // 5. Follow-Up Dispatching
         AssistantResponse response;
 
@@ -265,6 +292,21 @@ public partial class AssistantService : IAssistantService
                 break;
         }
 
+        // خطوة سلسلة كانت واقفة على سؤال/اختيار واتحلّت بإجابة: علّمها وكمل اللي بعدها
+        if (state.Chain != null &&
+            response.Type is "answer" or "success" &&
+            state.Chain.CurrentIndex < state.Chain.Steps.Count &&
+            state.Chain.Steps[state.Chain.CurrentIndex].Status == "collecting")
+        {
+            var resolvedStep = state.Chain.Steps[state.Chain.CurrentIndex];
+            resolvedStep.Status = "done";
+            resolvedStep.ResultMessage = response.Message;
+            state.Chain.CurrentIndex++;
+            response = await AdvanceChainAsync(
+                state, contactLookups, shopId, userId, cancellationToken, response.Message);
+        }
+
+        AttachChainSteps(state, response);
         response.SessionReset = sessionReset;
         response.SessionId = session.Id;
 
@@ -277,10 +319,18 @@ public partial class AssistantService : IAssistantService
         {
             state.PendingAction.Status = PendingActionStatus.Cancelled;
             state.PendingAction = null;
+            var cancelledSteps = state.Chain != null ? ToStepDtos(state.Chain) : null;
+            CancelChain(state);
+            if (cancelledSteps != null)
+            {
+                foreach (var step in cancelledSteps.Where(x => x.Status is "pending" or "collecting" or "awaiting_confirmation"))
+                    step.Status = "cancelled";
+            }
             return new AssistantResponse
             {
                 Type = "cancelled",
-                Message = "تم إلغاء العملية المعلّقة بناءً على طلبك."
+                Message = "تم إلغاء العملية المعلّقة بناءً على طلبك.",
+                Steps = cancelledSteps
             };
         }
 
@@ -324,6 +374,21 @@ public partial class AssistantService : IAssistantService
         var intendedIntent = state.PendingChoice.Intent;
         state.PendingChoice = null; // Clear choice
 
+        // لو فيه عملية بتتجمع، كمّلها بالعميل المختار من غير ما تضيع باقي بياناتها
+        if (state.PendingAction != null &&
+            state.PendingAction.Status == PendingActionStatus.Collecting &&
+            state.PendingAction.Intent == intendedIntent)
+        {
+            var pending = state.PendingAction;
+            pending.Payload.ContactId = chosenOption.Id;
+            pending.Payload.ContactName = chosenOption.Name;
+            pending.Payload.NeedsNewContact = false;
+            var chosen = contacts.FirstOrDefault(c => c.Id == chosenOption.Id);
+            if (pending.Intent == AssistantIntent.SendReminder && chosen != null)
+                pending.Payload.PhoneNumber = chosen.PhoneNumber;
+            return ContinuePendingAction(state, pending, contacts);
+        }
+
         // Resume intended intent with the chosen contact
         var syntheticParsed = new ParsedCommand
         {
@@ -354,70 +419,19 @@ public partial class AssistantService : IAssistantService
         }
 
         var pa = state.PendingAction;
+        ApplyParsedToPending(pa, parsed, state, contacts);
 
-        if (parsed.Amount.HasValue && parsed.Amount.Value > 0)
+        if (state.PendingChoice != null)
         {
-            pa.Payload.Amount = parsed.Amount.Value;
-            pa.MissingFields.Remove("Amount");
-        }
-
-        if (!string.IsNullOrWhiteSpace(parsed.ContactName))
-        {
-            var match = ArabicTextNormalizer.MatchContact(parsed.ContactName, contacts);
-            if (match.IsAmbiguous)
-            {
-                state.PendingChoice = new PendingChoice
-                {
-                    Prompt = "لقيت أكتر من عميل بالاسم ده، تقصد مين فيهم؟",
-                    Intent = pa.Intent,
-                    Options = match.AmbiguousMatches.Select((c, i) => new ChoiceOption { Index = i + 1, Id = c.Id, Name = c.Name }).ToList()
-                };
-                return new AssistantResponse
-                {
-                    Type = "clarification",
-                    Message = state.PendingChoice.Prompt,
-                    Options = state.PendingChoice.Options.Select(o => $"{o.Index}. {o.Name}").ToList()
-                };
-            }
-
-            if (match.HasMatch)
-            {
-                pa.Payload.ContactId = match.MatchedContact!.Id;
-                pa.Payload.ContactName = match.MatchedContact!.Name;
-                pa.MissingFields.Remove("ContactName");
-            }
-            else
-            {
-                pa.Payload.ContactName = parsed.ContactName;
-                pa.MissingFields.Remove("ContactName");
-            }
-        }
-
-        if (parsed.DueDate.HasValue)
-        {
-            pa.Payload.DueDate = parsed.DueDate.Value;
-            pa.MissingFields.Remove("DueDate");
-        }
-
-        // Check if all fields are now satisfied
-        if (pa.MissingFields.Count > 0)
-        {
-            var nextMissing = pa.MissingFields[0];
-            var questionMsg = nextMissing switch
-            {
-                "Amount" => "كام المبلغ؟",
-                "ContactName" => "مين الطرف أو العميل؟",
-                _ => $"يرجى تحديد {nextMissing}."
-            };
             return new AssistantResponse
             {
-                Type = "question",
-                Message = questionMsg
+                Type = "clarification",
+                Message = state.PendingChoice.Prompt,
+                Options = state.PendingChoice.Options.Select(o => $"{o.Index}. {o.Name}").ToList()
             };
         }
 
-        // All fields ready -> transition to AwaitingConfirmation
-        return BuildConfirmationCard(pa);
+        return ContinuePendingAction(state, pa, contacts);
     }
 
     private AssistantResponse HandleModifyPending(
@@ -438,13 +452,33 @@ public partial class AssistantService : IAssistantService
         }
 
         var pa = state.PendingAction;
+        ApplyParsedToPending(pa, parsed, state, contacts);
 
-        if (parsed.Amount.HasValue && parsed.Amount.Value > 0)
+        if (state.PendingChoice != null)
         {
-            pa.Payload.Amount = parsed.Amount.Value;
+            return new AssistantResponse
+            {
+                Type = "clarification",
+                Message = state.PendingChoice.Prompt,
+                Options = state.PendingChoice.Options.Select(o => $"{o.Index}. {o.Name}").ToList()
+            };
         }
 
-        if (!string.IsNullOrWhiteSpace(parsed.ContactName))
+        return ContinuePendingAction(state, pa, contacts);
+    }
+
+    /// <summary>دمج بيانات المتابعة/التعديل في الـ PendingAction (بما فيها حقول التقسيط والرقم).</summary>
+    private void ApplyParsedToPending(
+        PendingAction pa,
+        ParsedCommand parsed,
+        SessionState state,
+        List<ContactLookupDto> contacts)
+    {
+        if (parsed.Amount.HasValue && parsed.Amount.Value > 0)
+            pa.Payload.Amount = parsed.Amount.Value;
+
+        if (!string.IsNullOrWhiteSpace(parsed.ContactName) &&
+            !string.Equals(parsed.ContactName.Trim(), pa.Payload.ContactName, StringComparison.Ordinal))
         {
             var match = ArabicTextNormalizer.MatchContact(parsed.ContactName, contacts);
             if (match.IsAmbiguous)
@@ -455,41 +489,81 @@ public partial class AssistantService : IAssistantService
                     Intent = pa.Intent,
                     Options = match.AmbiguousMatches.Select((c, i) => new ChoiceOption { Index = i + 1, Id = c.Id, Name = c.Name }).ToList()
                 };
-                return new AssistantResponse
-                {
-                    Type = "clarification",
-                    Message = state.PendingChoice.Prompt,
-                    Options = state.PendingChoice.Options.Select(o => $"{o.Index}. {o.Name}").ToList()
-                };
             }
-
-            if (match.HasMatch)
+            else if (match.HasMatch)
             {
                 pa.Payload.ContactId = match.MatchedContact!.Id;
-                pa.Payload.ContactName = match.MatchedContact!.Name;
+                pa.Payload.ContactName = match.MatchedContact.Name;
+                pa.Payload.NeedsNewContact = false;
+                if (pa.Intent == AssistantIntent.SendReminder)
+                    pa.Payload.PhoneNumber = match.MatchedContact.PhoneNumber;
             }
             else
             {
-                pa.Payload.ContactName = parsed.ContactName;
+                pa.Payload.ContactId = null;
+                pa.Payload.ContactName = parsed.ContactName.Trim();
+                pa.Payload.NeedsNewContact = pa.Intent is
+                    AssistantIntent.CreateTransaction or
+                    AssistantIntent.RecordPayment or
+                    AssistantIntent.MarkInstallmentPaid or
+                    AssistantIntent.SendReminder;
             }
         }
 
-        if (parsed.DueDate.HasValue)
-        {
-            pa.Payload.DueDate = parsed.DueDate.Value;
-        }
+        if (!string.IsNullOrWhiteSpace(parsed.PhoneNumber))
+            pa.Payload.PhoneNumber = parsed.PhoneNumber.Trim();
 
         if (parsed.TransactionType.HasValue)
-        {
             pa.TransactionType = parsed.TransactionType.Value;
-        }
 
         if (parsed.PaymentMethod.HasValue)
         {
             pa.PaymentMethod = parsed.PaymentMethod.Value;
+            if (parsed.IsInstallment != true)
+                pa.Payload.IsInstallment = false;
         }
 
-        return BuildConfirmationCard(pa);
+        if (parsed.IsInstallment.HasValue)
+        {
+            pa.Payload.IsInstallment = parsed.IsInstallment.Value;
+            if (parsed.IsInstallment.Value)
+            {
+                pa.PaymentMethod = PaymentMethod.Deferred;
+                pa.Payload.InstallmentPlanMode ??= InstallmentPlanMode.Automatic;
+                pa.Payload.InstallmentFrequency ??= InstallmentFrequency.Monthly;
+            }
+        }
+
+        if (parsed.InstallmentsCount.HasValue)
+            pa.Payload.InstallmentsCount = parsed.InstallmentsCount.Value;
+
+        if (parsed.FirstInstallmentDate.HasValue)
+            pa.Payload.FirstInstallmentDate = parsed.FirstInstallmentDate.Value;
+
+        if (parsed.InstallmentFrequency.HasValue)
+            pa.Payload.InstallmentFrequency = parsed.InstallmentFrequency.Value;
+
+        if (parsed.InstallmentPlanMode.HasValue)
+            pa.Payload.InstallmentPlanMode = parsed.InstallmentPlanMode.Value;
+
+        if (parsed.CustomInstallments is { Count: > 0 })
+            pa.Payload.CustomInstallments = parsed.CustomInstallments;
+
+        if (parsed.DueDate.HasValue)
+        {
+            pa.Payload.DueDate = parsed.DueDate.Value;
+            if (pa.Payload.IsInstallment == true && !pa.Payload.FirstInstallmentDate.HasValue)
+                pa.Payload.FirstInstallmentDate = parsed.DueDate.Value;
+        }
+
+        if (parsed.IsVip.HasValue)
+            pa.Payload.IsVip = parsed.IsVip.Value;
+
+        if (!string.IsNullOrWhiteSpace(parsed.NewName))
+            pa.Payload.NewName = parsed.NewName.Trim();
+
+        if (!string.IsNullOrWhiteSpace(parsed.Notes))
+            pa.Payload.Notes = parsed.Notes.Trim();
     }
 
     private async Task<AssistantResponse> HandleRepeatLastQueryAsync(
@@ -555,22 +629,7 @@ public partial class AssistantService : IAssistantService
         };
 
         state.PendingAction = pa;
-
-        var previewNames = string.Join("، ", contactNames.Take(3)) + (contactNames.Count > 3 ? $" و {contactNames.Count - 3} آخرين" : "");
-        var summary = $"إرسال تذكيرات بمواعيد الأقساط لـ {contactNames.Count} عميل ({previewNames})";
-
-        return new AssistantResponse
-        {
-            Type = "confirmation",
-            Message = $"جاهز لإرسال تذكيرات لـ {contactNames.Count} عميل ({previewNames}). هل تريد التأكيد؟",
-            PendingAction = new PendingActionDto
-            {
-                ActionId = pa.ActionId,
-                Intent = pa.Intent.ToString(),
-                Summary = summary,
-                ExpiresAt = pa.ExpiresAt
-            }
-        };
+        return BuildConfirmationCard(pa);
     }
 
     private async Task<AssistantResponse> HandleDirectIntentAsync(
@@ -613,7 +672,7 @@ public partial class AssistantService : IAssistantService
                 return HandleSingleReminder(state, parsed, contacts);
 
             case AssistantIntent.CreateContact:
-                return HandleCreateContact(state, parsed);
+                return HandleCreateContact(state, parsed, contacts);
 
             case AssistantIntent.SetContactVip:
                 return HandleSetContactVip(state, parsed, contacts);
@@ -625,7 +684,7 @@ public partial class AssistantService : IAssistantService
                 return HandleUpdateContactName(state, parsed, contacts);
 
             case AssistantIntent.DeleteTransaction:
-                return await HandleDeleteTransactionAsync(state, parsed, userId, cancellationToken);
+                return await HandleDeleteTransactionAsync(state, parsed, contacts, userId, cancellationToken);
 
             case AssistantIntent.Unknown:
             default:
@@ -918,23 +977,33 @@ public partial class AssistantService : IAssistantService
         {
             ActionId = Guid.NewGuid(),
             Intent = AssistantIntent.CreateTransaction,
-            TransactionType = parsed.TransactionType ?? TransactionType.Sale,
-            PaymentMethod = parsed.PaymentMethod ?? PaymentMethod.Deferred,
+            // مفيش افتراض: نوع العملية وطريقة الدفع لو ناقصين هنسأل عنهم
+            TransactionType = parsed.TransactionType,
+            PaymentMethod = parsed.IsInstallment == true
+                ? PaymentMethod.Deferred
+                : parsed.PaymentMethod,
             Status = PendingActionStatus.Collecting,
             ExpiresAt = DateTime.UtcNow.AddMinutes(_options.PendingActionMinutes),
             Payload = new PendingActionPayload
             {
                 Amount = parsed.Amount,
                 Notes = parsed.Notes,
-                DueDate = parsed.DueDate
+                DueDate = parsed.DueDate,
+                PhoneNumber = parsed.PhoneNumber,
+                IsInstallment = parsed.IsInstallment,
+                InstallmentPlanMode = parsed.IsInstallment == true
+                    ? parsed.InstallmentPlanMode ?? InstallmentPlanMode.Automatic
+                    : parsed.InstallmentPlanMode,
+                InstallmentsCount = parsed.InstallmentsCount,
+                FirstInstallmentDate = parsed.FirstInstallmentDate,
+                InstallmentFrequency = parsed.IsInstallment == true
+                    ? parsed.InstallmentFrequency ?? InstallmentFrequency.Monthly
+                    : parsed.InstallmentFrequency,
+                CustomInstallments = parsed.CustomInstallments
             }
         };
 
-        if (string.IsNullOrWhiteSpace(parsed.ContactName))
-        {
-            pa.MissingFields.Add("ContactName");
-        }
-        else
+        if (!string.IsNullOrWhiteSpace(parsed.ContactName))
         {
             var match = ArabicTextNormalizer.MatchContact(parsed.ContactName, contacts);
             if (match.IsAmbiguous)
@@ -958,40 +1027,17 @@ public partial class AssistantService : IAssistantService
             if (match.HasMatch)
             {
                 pa.Payload.ContactId = match.MatchedContact!.Id;
-                pa.Payload.ContactName = match.MatchedContact!.Name;
+                pa.Payload.ContactName = match.MatchedContact.Name;
             }
             else
             {
-                pa.Payload.ContactName = parsed.ContactName;
+                // عميل مش موجود: هنقترح إضافته ونسأل عن رقمه قبل أي تسجيل
+                pa.Payload.ContactName = parsed.ContactName.Trim();
+                pa.Payload.NeedsNewContact = true;
             }
         }
 
-        if (!parsed.Amount.HasValue || parsed.Amount.Value <= 0)
-        {
-            pa.MissingFields.Add("Amount");
-        }
-
-        state.PendingAction = pa;
-
-        if (pa.MissingFields.Contains("ContactName"))
-        {
-            return new AssistantResponse
-            {
-                Type = "question",
-                Message = "مين العميل أو الطرف اللي أخد البضاعة؟"
-            };
-        }
-
-        if (pa.MissingFields.Contains("Amount"))
-        {
-            return new AssistantResponse
-            {
-                Type = "question",
-                Message = "كام المبلغ؟"
-            };
-        }
-
-        return BuildConfirmationCard(pa);
+        return ContinuePendingAction(state, pa, contacts);
     }
 
     private async Task<AssistantResponse> HandleRecordPaymentAsync(
@@ -1013,15 +1059,12 @@ public partial class AssistantService : IAssistantService
             Payload = new PendingActionPayload
             {
                 Amount = parsed.Amount,
-                Notes = parsed.Notes
+                Notes = parsed.Notes,
+                PhoneNumber = parsed.PhoneNumber
             }
         };
 
-        if (string.IsNullOrWhiteSpace(parsed.ContactName))
-        {
-            pa.MissingFields.Add("ContactName");
-        }
-        else
+        if (!string.IsNullOrWhiteSpace(parsed.ContactName))
         {
             var match = ArabicTextNormalizer.MatchContact(parsed.ContactName, contacts);
             if (match.IsAmbiguous)
@@ -1045,37 +1088,13 @@ public partial class AssistantService : IAssistantService
             if (match.HasMatch)
             {
                 pa.Payload.ContactId = match.MatchedContact!.Id;
-                pa.Payload.ContactName = match.MatchedContact!.Name;
+                pa.Payload.ContactName = match.MatchedContact.Name;
             }
             else
             {
-                pa.Payload.ContactName = parsed.ContactName;
+                pa.Payload.ContactName = parsed.ContactName.Trim();
+                pa.Payload.NeedsNewContact = true;
             }
-        }
-
-        if (!parsed.Amount.HasValue || parsed.Amount.Value <= 0)
-        {
-            pa.MissingFields.Add("Amount");
-        }
-
-        state.PendingAction = pa;
-
-        if (pa.MissingFields.Contains("ContactName"))
-        {
-            return new AssistantResponse
-            {
-                Type = "question",
-                Message = "سداد لمين من العملاء؟"
-            };
-        }
-
-        if (pa.MissingFields.Contains("Amount"))
-        {
-            return new AssistantResponse
-            {
-                Type = "question",
-                Message = "كام المبلغ المدفوع؟"
-            };
         }
 
         // Rule #4: Pick oldest unpaid installment for this contact and show its number and due date!
@@ -1100,7 +1119,7 @@ public partial class AssistantService : IAssistantService
             }
         }
 
-        return BuildConfirmationCard(pa);
+        return ContinuePendingAction(state, pa, contacts);
     }
 
     private AssistantResponse HandleSingleReminder(
@@ -1117,9 +1136,23 @@ public partial class AssistantService : IAssistantService
             };
         }
 
+        var pa = new PendingAction
+        {
+            ActionId = Guid.NewGuid(),
+            Intent = AssistantIntent.SendReminder,
+            Status = PendingActionStatus.Collecting,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(_options.PendingActionMinutes),
+            Payload = new PendingActionPayload
+            {
+                ContactName = parsed.ContactName.Trim(),
+                PhoneNumber = parsed.PhoneNumber
+            }
+        };
+
         var match = ArabicTextNormalizer.MatchContact(parsed.ContactName, contacts);
         if (match.IsAmbiguous)
         {
+            state.PendingAction = pa;
             state.PendingChoice = new PendingChoice
             {
                 Prompt = "لقيت أكتر من عميل بالاسم ده، تقصد مين فيهم؟",
@@ -1135,45 +1168,20 @@ public partial class AssistantService : IAssistantService
             };
         }
 
-        if (!match.HasMatch)
+        if (match.HasMatch)
         {
-            return new AssistantResponse
-            {
-                Type = "clarification",
-                Message = $"لم أتمكن من العثور على عميل باسم «{parsed.ContactName}»."
-            };
+            pa.Payload.ContactId = match.MatchedContact!.Id;
+            pa.Payload.ContactName = match.MatchedContact.Name;
+            // رقم العميل المسجل هو الأساس؛ لو ناقص/غلط هنسأل عنه ومش هنكمل متابعة
+            pa.Payload.PhoneNumber ??= match.MatchedContact.PhoneNumber;
+        }
+        else
+        {
+            // عميل مش موجود: اقتراح إضافة + سؤال عن الرقم، ومفيش متابعة من غير رقم صحيح
+            pa.Payload.NeedsNewContact = true;
         }
 
-        var contact = match.MatchedContact!;
-        var pa = new PendingAction
-        {
-            ActionId = Guid.NewGuid(),
-            Intent = AssistantIntent.SendReminder,
-            Status = PendingActionStatus.AwaitingConfirmation,
-            ExpiresAt = DateTime.UtcNow.AddMinutes(_options.PendingActionMinutes),
-            Payload = new PendingActionPayload
-            {
-                ContactId = contact.Id,
-                ContactName = contact.Name
-            }
-        };
-
-        state.PendingAction = pa;
-
-        var summary = $"إرسال تذكير للعميل {contact.Name} بموعد القسط المستحق.";
-        return new AssistantResponse
-        {
-            Type = "confirmation",
-            Message = $"جاهز لإرسال تذكير للعميل {contact.Name}. هل تريد التأكيد؟",
-            PendingAction = new PendingActionDto
-            {
-                ActionId = pa.ActionId,
-                Intent = pa.Intent.ToString(),
-                Summary = summary,
-                ContactName = contact.Name,
-                ExpiresAt = pa.ExpiresAt
-            }
-        };
+        return ContinuePendingAction(state, pa, contacts);
     }
 
     private AssistantResponse BuildConfirmationCard(PendingAction pa)
@@ -1189,10 +1197,38 @@ public partial class AssistantService : IAssistantService
 
         if (pa.Intent == AssistantIntent.CreateTransaction)
         {
-            var isDeferred = pa.PaymentMethod == PaymentMethod.Deferred;
-            var typeText = isDeferred ? "آجل" : "نقدي";
-            summary = $"تسجيل بيع ({typeText}) للعميل {contact} بمبلغ {amountFormatted} جنيه.";
-            promptMessage = $"سجّل إن {contact} أخد بضاعة بـ {amountFormatted} جنيه ({typeText})؟ اضغط تأكيد للتنفيذ.";
+            var isPurchase = pa.TransactionType == TransactionType.Purchase;
+            var isInstallment = pa.Payload.IsInstallment == true;
+            var typeText = isInstallment
+                ? $"تقسيط على {pa.Payload.InstallmentsCount ?? pa.Payload.CustomInstallments?.Count ?? 0} أقساط" +
+                  (pa.Payload.FirstInstallmentDate.HasValue
+                      ? $"، أول قسط {pa.Payload.FirstInstallmentDate:yyyy-MM-dd}"
+                      : "")
+                : pa.PaymentMethod == PaymentMethod.Deferred ? "آجل" : "نقدي";
+            var newContactText = pa.Payload.NeedsNewContact
+                ? $"إضافة عميل جديد «{contact}» برقم {pa.Payload.PhoneNumber} وبعدين "
+                : "";
+            summary = $"{newContactText}تسجيل {(isPurchase ? "شراء" : "بيع")} ({typeText}) {(isPurchase ? "من" : "للعميل")} {contact} بمبلغ {amountFormatted} جنيه.";
+            promptMessage = $"{newContactText}سجّل {(isPurchase ? "شراء" : "بيع")} {contact} بـ {amountFormatted} جنيه ({typeText})؟ اضغط تأكيد للتنفيذ.";
+        }
+        else if (pa.Intent == AssistantIntent.SendReminder)
+        {
+            var count = pa.Payload.TargetContactIds?.Count ?? 0;
+            if (count > 0)
+            {
+                var names = pa.Payload.TargetContactNames ?? new List<string>();
+                var preview = string.Join("، ", names.Take(3)) + (names.Count > 3 ? $" و {names.Count - 3} آخرين" : "");
+                summary = $"إرسال تذكيرات بمواعيد الأقساط لـ {count} عميل ({preview})";
+                promptMessage = $"جاهز لإرسال تذكيرات لـ {count} عميل ({preview}). هل تريد التأكيد؟";
+            }
+            else
+            {
+                var newContactText = pa.Payload.NeedsNewContact
+                    ? $"إضافة عميل جديد «{contact}» برقم {pa.Payload.PhoneNumber} وبعدين "
+                    : "";
+                summary = $"{newContactText}إرسال تذكير للعميل {contact} ({pa.Payload.PhoneNumber}) بموعد القسط المستحق.";
+                promptMessage = $"{newContactText}جاهز لإرسال تذكير للعميل {contact} على {pa.Payload.PhoneNumber}. هل تريد التأكيد؟";
+            }
         }
         else if (pa.Intent == AssistantIntent.RecordPayment || pa.Intent == AssistantIntent.MarkInstallmentPaid)
         {
@@ -1254,7 +1290,15 @@ public partial class AssistantService : IAssistantService
                 Amount = pa.Payload.Amount,
                 InstallmentNumber = pa.Payload.InstallmentNumber,
                 DueDate = pa.Payload.DueDate,
-                ExpiresAt = pa.ExpiresAt
+                ExpiresAt = pa.ExpiresAt,
+                PhoneNumber = pa.Payload.PhoneNumber,
+                IsVip = pa.Payload.IsVip,
+                PaymentMethod = pa.Payload.IsInstallment == true
+                    ? "Installments"
+                    : pa.PaymentMethod?.ToString(),
+                IsInstallment = pa.Payload.IsInstallment,
+                InstallmentsCount = pa.Payload.InstallmentsCount,
+                TransactionId = pa.Payload.TransactionId
             }
         };
     }
@@ -1340,8 +1384,16 @@ public partial class AssistantService : IAssistantService
 
         var shopId = await ResolveShopIdAsync(userId, cancellationToken);
 
+        // عميل جديد اتأكد برقمه: يضاف الأول، وبعدين الخطوة المالية تتنفذ عليه
+        if (pa.Intent is AssistantIntent.CreateTransaction or AssistantIntent.RecordPayment
+            or AssistantIntent.MarkInstallmentPaid or AssistantIntent.SendReminder)
+        {
+            await EnsureContactForExecutionAsync(userId, pa, cancellationToken);
+        }
+
         if (pa.Intent == AssistantIntent.CreateTransaction)
         {
+            var isInstallment = pa.Payload.IsInstallment == true;
             var req = new CreateTransactionRequest
             {
                 ContactId = pa.Payload.ContactId,
@@ -1351,12 +1403,32 @@ public partial class AssistantService : IAssistantService
                 Amount = pa.Payload.Amount ?? 0,
                 TransactionDate = DateTime.UtcNow,
                 NoteText = pa.Payload.Notes,
-                NoteType = !string.IsNullOrWhiteSpace(pa.Payload.Notes) ? NoteType.Text : NoteType.None
+                NoteType = !string.IsNullOrWhiteSpace(pa.Payload.Notes) ? NoteType.Text : NoteType.None,
+                IsInstallment = isInstallment,
+                InstallmentPlanMode = isInstallment
+                    ? pa.Payload.InstallmentPlanMode ?? InstallmentPlanMode.Automatic
+                    : null,
+                InstallmentCount = isInstallment && pa.Payload.InstallmentPlanMode != InstallmentPlanMode.Custom
+                    ? pa.Payload.InstallmentsCount
+                    : null,
+                FirstInstallmentDate = isInstallment && pa.Payload.InstallmentPlanMode != InstallmentPlanMode.Custom
+                    ? pa.Payload.FirstInstallmentDate
+                    : null,
+                Frequency = isInstallment && pa.Payload.InstallmentPlanMode != InstallmentPlanMode.Custom
+                    ? pa.Payload.InstallmentFrequency ?? InstallmentFrequency.Monthly
+                    : null,
+                CustomInstallments = isInstallment && pa.Payload.InstallmentPlanMode == InstallmentPlanMode.Custom
+                    ? pa.Payload.CustomInstallments?
+                        .Select(c => new CustomInstallmentItem { DueDate = c.DueDate, Amount = c.Amount })
+                        .ToList()
+                    : null
             };
 
             var txResponse = await _transactionService.CreateAsync(userId, req, cancellationToken);
             responseData = txResponse;
-            var paymentText = req.PaymentMethod == PaymentMethod.Deferred ? "آجل" : "نقدي";
+            var paymentText = isInstallment
+                ? $"تقسيط على {txResponse.Installments.Count} أقساط"
+                : req.PaymentMethod == PaymentMethod.Deferred ? "آجل" : "نقدي";
             successMessage = $"تم تسجيل العملية بنجاح: {pa.Payload.ContactName} بمبلغ {pa.Payload.Amount:N0} جنيه ({paymentText}).";
         }
         else if (pa.Intent == AssistantIntent.RecordPayment || pa.Intent == AssistantIntent.MarkInstallmentPaid)
@@ -1446,17 +1518,47 @@ public partial class AssistantService : IAssistantService
         pa.Executed = true;
         pa.ExecutedAt = DateTime.UtcNow;
 
-        var finalResponse = new AssistantResponse
+        AssistantResponse finalResponse;
+
+        if (state.Chain != null && state.Chain.CurrentIndex < state.Chain.Steps.Count)
         {
-            SessionId = session.Id,
-            Type = "success",
-            Message = successMessage,
-            Data = responseData
-        };
+            // خطوة من السلسلة خلصت بالتأكيد — علّمها وكمل اللي بعدها على طول.
+            // بنعيد جلب العملاء عشان أي عميل اتضاف في الخطوة دي يظهر للي بعدها.
+            var doneStep = state.Chain.Steps[state.Chain.CurrentIndex];
+            doneStep.Status = "done";
+            doneStep.ResultMessage = successMessage;
+            state.Chain.CurrentIndex++;
+            state.PendingAction = null;
+
+            (var freshContacts, _) = await _unitOfWork.Contacts.GetPagedByOwnerAsync(userId, 1, 500, null, cancellationToken);
+            var freshLookups = freshContacts
+                .Select(c => new ContactLookupDto { Id = c.Id, Name = c.Name, PhoneNumber = c.PhoneNumber })
+                .ToList();
+
+            finalResponse = await AdvanceChainAsync(
+                state, freshLookups, shopId, userId, cancellationToken, successMessage);
+            finalResponse.SessionId = session.Id;
+            if (finalResponse.Data == null)
+                finalResponse.Data = responseData;
+
+            // لو السلسلة خلصت، رجّع الـ PendingAction المنفذة عشان idempotency التأكيد المكرر
+            if (state.Chain == null && state.PendingAction == null)
+                state.PendingAction = pa;
+        }
+        else
+        {
+            finalResponse = new AssistantResponse
+            {
+                SessionId = session.Id,
+                Type = "success",
+                Message = successMessage,
+                Data = responseData
+            };
+        }
 
         pa.ExecutionResultJson = JsonSerializer.Serialize(finalResponse, JsonOptions);
         session.SetState(state);
-        session.AppendMessage("assistant", successMessage, _options.MaxHistoryMessages);
+        session.AppendMessage("assistant", finalResponse.Message, _options.MaxHistoryMessages);
 
         // Optimistic concurrency check will trigger DbUpdateConcurrencyException if concurrent confirm occurred
         await _sessionStore.SaveAsync(session, cancellationToken);
@@ -1489,6 +1591,14 @@ public partial class AssistantService : IAssistantService
         state.PendingAction.Status = PendingActionStatus.Cancelled;
         state.PendingAction = null;
 
+        var cancelledSteps = state.Chain != null ? ToStepDtos(state.Chain) : null;
+        CancelChain(state);
+        if (cancelledSteps != null)
+        {
+            foreach (var step in cancelledSteps.Where(x => x.Status is "pending" or "collecting" or "awaiting_confirmation"))
+                step.Status = "cancelled";
+        }
+
         session.SetState(state);
         session.AppendMessage("assistant", "تم إلغاء العملية بناءً على طلبك.", _options.MaxHistoryMessages);
 
@@ -1498,7 +1608,8 @@ public partial class AssistantService : IAssistantService
         {
             SessionId = session.Id,
             Type = "cancelled",
-            Message = "تم إلغاء العملية بنجاح."
+            Message = "تم إلغاء العملية بنجاح.",
+            Steps = cancelledSteps
         };
     }
 
@@ -1542,7 +1653,7 @@ public partial class AssistantService : IAssistantService
 
     // ───────────────────────── Handlers for new intents (Phase 2) ─────────────────────────
 
-    private AssistantResponse HandleCreateContact(SessionState state, ParsedCommand parsed)
+    private AssistantResponse HandleCreateContact(SessionState state, ParsedCommand parsed, List<ContactLookupDto> contacts)
     {
         var pa = new PendingAction
         {
@@ -1558,15 +1669,8 @@ public partial class AssistantService : IAssistantService
             }
         };
 
-        if (string.IsNullOrWhiteSpace(pa.Payload.ContactName))
-        {
-            pa.MissingFields.Add("ContactName");
-            state.PendingAction = pa;
-            return new AssistantResponse { Type = "question", Message = "اسم العميل الجديد إيه؟" };
-        }
-
-        state.PendingAction = pa;
-        return BuildConfirmationCard(pa);
+        // اسم ناقص أو رقم مكتوب غلط = سؤال؛ من غير رقم أصلاً الإضافة مسموحة
+        return ContinuePendingAction(state, pa, contacts);
     }
 
     private AssistantResponse HandleSetContactVip(SessionState state, ParsedCommand parsed, List<ContactLookupDto> contacts)
@@ -1597,8 +1701,7 @@ public partial class AssistantService : IAssistantService
             ExpiresAt = DateTime.UtcNow.AddMinutes(_options.PendingActionMinutes),
             Payload = new PendingActionPayload { ContactId = match.MatchedContact!.Id, ContactName = match.MatchedContact.Name, IsVip = parsed.IsVip ?? true }
         };
-        state.PendingAction = vipa;
-        return BuildConfirmationCard(vipa);
+        return ContinuePendingAction(state, vipa, contacts);
     }
 
     private AssistantResponse HandleUpdateContactPhone(SessionState state, ParsedCommand parsed, List<ContactLookupDto> contacts)
@@ -1625,15 +1728,7 @@ public partial class AssistantService : IAssistantService
             Payload = new PendingActionPayload { ContactId = match.MatchedContact!.Id, ContactName = match.MatchedContact.Name, PhoneNumber = parsed.PhoneNumber?.Trim() }
         };
 
-        if (string.IsNullOrWhiteSpace(phonepa.Payload.PhoneNumber))
-        {
-            phonepa.MissingFields.Add("PhoneNumber");
-            state.PendingAction = phonepa;
-            return new AssistantResponse { Type = "question", Message = "الرقم الجديد إيه؟" };
-        }
-
-        state.PendingAction = phonepa;
-        return BuildConfirmationCard(phonepa);
+        return ContinuePendingAction(state, phonepa, contacts);
     }
 
     private AssistantResponse HandleUpdateContactName(SessionState state, ParsedCommand parsed, List<ContactLookupDto> contacts)
@@ -1660,18 +1755,10 @@ public partial class AssistantService : IAssistantService
             Payload = new PendingActionPayload { ContactId = match.MatchedContact!.Id, ContactName = match.MatchedContact.Name, NewName = parsed.NewName?.Trim() }
         };
 
-        if (string.IsNullOrWhiteSpace(namepa.Payload.NewName))
-        {
-            namepa.MissingFields.Add("NewName");
-            state.PendingAction = namepa;
-            return new AssistantResponse { Type = "question", Message = "الاسم الجديد إيه؟" };
-        }
-
-        state.PendingAction = namepa;
-        return BuildConfirmationCard(namepa);
+        return ContinuePendingAction(state, namepa, contacts);
     }
 
-    private async Task<AssistantResponse> HandleDeleteTransactionAsync(SessionState state, ParsedCommand parsed, Guid userId, CancellationToken ct)
+    private async Task<AssistantResponse> HandleDeleteTransactionAsync(SessionState state, ParsedCommand parsed, List<ContactLookupDto> contacts, Guid userId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(parsed.ContactName) && !parsed.TransactionId.HasValue)
             return new AssistantResponse { Type = "question", Message = "اسم الطرف في العملية اللي تحب تمسحها؟" };
@@ -1681,6 +1768,21 @@ public partial class AssistantService : IAssistantService
         {
             try { txDetails = await _transactionService.GetByIdAsync(userId, parsed.TransactionId.Value, ct); }
             catch { txDetails = null; }
+        }
+
+        if (txDetails == null && !string.IsNullOrWhiteSpace(parsed.ContactName))
+        {
+            var match = ArabicTextNormalizer.MatchContact(parsed.ContactName, contacts);
+            if (match.HasMatch)
+            {
+                try
+                {
+                    var page = await _transactionService.GetPagedAsync(
+                        userId, 1, 1, contactId: match.MatchedContact!.Id, cancellationToken: ct);
+                    txDetails = page.Items.FirstOrDefault();
+                }
+                catch { txDetails = null; }
+            }
         }
 
         var delpa = new PendingAction

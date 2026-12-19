@@ -21,6 +21,10 @@ public class UnitOfWork : IUnitOfWork
     private IPeriodicReportRepository? _periodicReports;
     private IVoiceNoteRepository? _voiceNotes;
     private IDeviceTokenRepository? _deviceTokens;
+    private IAgentSettingsRepository? _agentSettings;
+    private ICollectionPromiseRepository? _collectionPromises;
+    private ITelegramRepository? _telegram;
+    private ICollectionReminderRepository? _collectionReminders;
 
     public UnitOfWork(MizanDbContext context)
     {
@@ -39,6 +43,10 @@ public class UnitOfWork : IUnitOfWork
     public IPeriodicReportRepository PeriodicReports => _periodicReports ??= new PeriodicReportRepository(_context);
     public IVoiceNoteRepository VoiceNotes => _voiceNotes ??= new VoiceNoteRepository(_context);
     public IDeviceTokenRepository DeviceTokens => _deviceTokens ??= new DeviceTokenRepository(_context);
+    public IAgentSettingsRepository AgentSettings => _agentSettings ??= new AgentSettingsRepository(_context);
+    public ICollectionPromiseRepository CollectionPromises => _collectionPromises ??= new CollectionPromiseRepository(_context);
+    public ITelegramRepository Telegram => _telegram ??= new TelegramRepository(_context);
+    public ICollectionReminderRepository CollectionReminders => _collectionReminders ??= new CollectionReminderRepository(_context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

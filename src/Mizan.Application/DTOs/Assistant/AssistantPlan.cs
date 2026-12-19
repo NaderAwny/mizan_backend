@@ -7,8 +7,38 @@ namespace Mizan.Application.DTOs.Assistant;
 public class AssistantPlan
 {
     public List<ToolCall> Tools { get; set; } = new();
+
+    /// <summary>أول إجراء كتابة (للتوافق مع المسار القديم).</summary>
     public ParsedCommand? Action { get; set; }
+
+    /// <summary>
+    /// كل إجراءات الكتابة بالترتيب اللي Gemini طلبها (سلسلة مهام المدير).
+    /// لو فاضية بنرجع لـ Action لوحده.
+    /// </summary>
+    public List<ParsedCommand> Actions { get; set; } = new();
+
     public string? Say { get; set; }
+
+    /// <summary>الإجراءات الفعلية بالترتيب، من Actions أو Action.</summary>
+    public List<ParsedCommand> EffectiveActions() =>
+        Actions.Count > 0
+            ? Actions
+            : Action != null
+                ? new List<ParsedCommand> { Action }
+                : new List<ParsedCommand>();
+
+    /// <summary>
+    /// كل عناصر الخطة (قراءة وكتابة) بترتيب وصولها من Gemini، عشان السلسلة
+    /// تتنفذ بنفس ترتيب كلام صاحب المحل. فاضية في المسارات القديمة/الاختبارات.
+    /// </summary>
+    public List<PlanItem> OrderedItems { get; set; } = new();
+}
+
+/// <summary>عنصر واحد في خطة المدير: يا أداة قراءة يا إجراء كتابة.</summary>
+public class PlanItem
+{
+    public ToolCall? Tool { get; set; }
+    public ParsedCommand? Action { get; set; }
 }
 
 public class ToolCall

@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Mizan.Application.DTOs.Assistant;
+using Mizan.Application.DTOs.Ledger;
 using Mizan.Application.Interfaces;
 using Mizan.Core.Entities;
 using Mizan.Core.Enums;
@@ -97,17 +98,27 @@ public class GeminiClient : IGeminiClient
 
                     if (name == "perform_action")
                     {
-                        if (plan.Action == null && args.ValueKind == JsonValueKind.Object)
-                            plan.Action = MapParsed(args.Deserialize<GeminiParsedModel>(JsonOptions));
+                        if (args.ValueKind == JsonValueKind.Object)
+                        {
+                            var action = MapParsed(args.Deserialize<GeminiParsedModel>(JsonOptions));
+                            plan.Actions.Add(action);
+                            plan.OrderedItems.Add(new PlanItem { Action = action });
+                        }
                     }
                     else if (name is "create_contact" or "set_contact_vip" or "update_contact_phone" or "update_contact_name" or "create_transaction" or "pay_installment" or "delete_transaction")
                     {
-                        if (plan.Action == null && args.ValueKind == JsonValueKind.Object)
-                            plan.Action = MapWriteToolToAction(name, args);
+                        if (args.ValueKind == JsonValueKind.Object)
+                        {
+                            var action = MapWriteToolToAction(name, args);
+                            plan.Actions.Add(action);
+                            plan.OrderedItems.Add(new PlanItem { Action = action });
+                        }
                     }
                     else if (!string.IsNullOrEmpty(name))
                     {
-                        plan.Tools.Add(new ToolCall { Name = name, Args = args });
+                        var tool = new ToolCall { Name = name, Args = args };
+                        plan.Tools.Add(tool);
+                        plan.OrderedItems.Add(new PlanItem { Tool = tool });
                     }
                 }
                 else if (part.TryGetProperty("text", out var t))
@@ -115,6 +126,8 @@ public class GeminiClient : IGeminiClient
                     sayText.Append(t.GetString());
                 }
             }
+
+            plan.Action = plan.Actions.FirstOrDefault();
 
             if (plan.Tools.Count == 0 && plan.Action == null)
             {
@@ -174,15 +187,20 @@ public class GeminiClient : IGeminiClient
 
     // ───────────────────────── إرسال الطلب (مشترك) ─────────────────────────
 
-    private string RequestUrl()
+    private string RequestUrl(string? modelOverride = null)
     {
-        var model = !string.IsNullOrWhiteSpace(_options.Model) ? _options.Model : "gemini-3.5-flash-lite";
+        var model = !string.IsNullOrWhiteSpace(modelOverride)
+            ? modelOverride
+            : !string.IsNullOrWhiteSpace(_options.Model) ? _options.Model : "gemini-3.5-flash-lite";
         return $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent";
     }
 
-    private async Task<(string? Json, string? Failure)> SendAsync(object requestBody, CancellationToken cancellationToken)
+    private async Task<(string? Json, string? Failure)> SendAsync(
+        object requestBody,
+        CancellationToken cancellationToken,
+        string? modelOverride = null)
     {
-        var requestUrl = RequestUrl();
+        var requestUrl = RequestUrl(modelOverride);
         var maxRetries = Math.Max(0, _options.MaxRetries);
         var timeoutSeconds = _options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : 15;
 
@@ -245,6 +263,267 @@ public class GeminiClient : IGeminiClient
         }
 
         return (null, "GEMINI_FAILED");
+    }
+
+    // ───────────────────────── مسح الدفتر (Vision) ─────────────────────────
+
+    public async Task<LedgerScanResponse> ScanLedgerAsync(
+        byte[] imageBytes,
+        string mimeType,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+            throw new InvalidOperationException("Gemini API key is not configured.");
+
+        var requestBody = new
+        {
+            systemInstruction = new
+            {
+                parts = new[]
+                {
+                    new
+                    {
+                        text = "أنت قارئ دفتر ديون مصري مكتوب بخط اليد أو مطبوع. " +
+                               "استخرج كل سطر دين لوحده: اسم العميل، رقم الموبايل لو مكتوب، المبلغ الإجمالي، " +
+                               "عدد الأقساط وقيمة القسط لو مكتوبين، وتاريخ الاستحقاق بصيغة YYYY-MM-DD لو واضح. " +
+                               "operationType: \"sale\" لو العميل مديون للمحل (بيع بالأجل / عليه مبلغ)، " +
+                               "\"purchase\" لو المحل مديون للشخص (شراء بالأجل / له مبلغ عند المحل)، " +
+                               "ولو اتجاه الدين مش واضح من الصفحة سيبه null — ممنوع التخمين. " +
+                               "ممنوع تخترع أي قيمة: اللي مش مقروء بوضوح سيبه null. " +
+                               "حوّل الأرقام العربية لأرقام عادية، والمبالغ بالجنيه. " +
+                               "confidence من 0 إلى 1 حسب وضوح السطر. ارجع JSON فقط."
+                    }
+                }
+            },
+            contents = new[]
+            {
+                new
+                {
+                    role = "user",
+                    parts = new object[]
+                    {
+                        new { text = "اقرأ سطور الديون من صورة الدفتر دي." },
+                        new
+                        {
+                            inlineData = new
+                            {
+                                mimeType,
+                                data = Convert.ToBase64String(imageBytes)
+                            }
+                        }
+                    }
+                }
+            },
+            generationConfig = new
+            {
+                temperature = 0.0,
+                responseMimeType = "application/json",
+                responseSchema = LedgerResponseSchema()
+            }
+        };
+
+        var (json, failure) = await SendAsync(requestBody, cancellationToken);
+        if (json == null)
+            throw new InvalidOperationException($"Gemini ledger scan failed: {failure}");
+
+        return ParseLedgerResponse(json);
+    }
+
+    private LedgerScanResponse ParseLedgerResponse(string rawJson)
+    {
+        using var doc = JsonDocument.Parse(rawJson);
+        var root = doc.RootElement;
+
+        if (!root.TryGetProperty("candidates", out var candidates) || candidates.GetArrayLength() == 0 ||
+            !candidates[0].TryGetProperty("content", out var content) ||
+            !content.TryGetProperty("parts", out var parts) || parts.GetArrayLength() == 0)
+        {
+            throw new InvalidOperationException("Gemini ledger scan returned no candidates.");
+        }
+
+        string? text = null;
+        foreach (var part in parts.EnumerateArray())
+        {
+            if (part.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True)
+                continue;
+            if (part.TryGetProperty("text", out var textElement))
+                text = textElement.GetString();
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+            throw new InvalidOperationException("Gemini ledger scan returned empty text.");
+
+        // التنضيف الصارم بيحصل في LedgerScanService — هنا تحويل خام بس
+        var parsed = JsonSerializer.Deserialize<LedgerScanResponse>(text, JsonOptions);
+        return parsed ?? new LedgerScanResponse();
+    }
+
+    private static object LedgerResponseSchema()
+    {
+        return new
+        {
+            type = "OBJECT",
+            properties = new
+            {
+                lines = new
+                {
+                    type = "ARRAY",
+                    items = new
+                    {
+                        type = "OBJECT",
+                        properties = new
+                        {
+                            customerName = new { type = "STRING" },
+                            phoneNumber = new { type = "STRING", nullable = true },
+                            operationType = new
+                            {
+                                type = "STRING",
+                                nullable = true,
+                                @enum = new[] { "sale", "purchase" }
+                            },
+                            amount = new { type = "NUMBER", nullable = true },
+                            installmentsCount = new { type = "INTEGER", nullable = true },
+                            installmentAmount = new { type = "NUMBER", nullable = true },
+                            dueDate = new { type = "STRING", nullable = true },
+                            confidence = new { type = "NUMBER" },
+                            note = new { type = "STRING", nullable = true }
+                        },
+                        required = new[] { "customerName", "confidence" }
+                    }
+                }
+            },
+            required = new[] { "lines" }
+        };
+    }
+
+    // ───────────────────────── النطق الصوتي (TTS) ─────────────────────────
+
+    public async Task<byte[]> SpeakAsync(string text, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+            throw new InvalidOperationException("Gemini API key is not configured.");
+
+        var ttsModel = !string.IsNullOrWhiteSpace(_options.TtsModel)
+            ? _options.TtsModel
+            : "gemini-3.8-flash-lite-tts";
+        var voice = !string.IsNullOrWhiteSpace(_options.TtsVoice) ? _options.TtsVoice : "Kore";
+
+        var requestBody = new
+        {
+            contents = new[]
+            {
+                new
+                {
+                    role = "user",
+                    parts = new[] { new { text = $"انطق النص ده بالعامية المصرية بوضوح وهدوء: {text}" } }
+                }
+            },
+            generationConfig = new
+            {
+                responseModalities = new[] { "AUDIO" },
+                speechConfig = new
+                {
+                    voiceConfig = new
+                    {
+                        prebuiltVoiceConfig = new { voiceName = voice }
+                    }
+                }
+            }
+        };
+
+        var (json, failure) = await SendAsync(requestBody, cancellationToken, ttsModel);
+        if (json == null)
+            throw new InvalidOperationException($"Gemini TTS failed: {failure}");
+
+        return ParseSpeechResponse(json);
+    }
+
+    private static byte[] ParseSpeechResponse(string rawJson)
+    {
+        using var doc = JsonDocument.Parse(rawJson);
+        var root = doc.RootElement;
+
+        if (!root.TryGetProperty("candidates", out var candidates) || candidates.GetArrayLength() == 0 ||
+            !candidates[0].TryGetProperty("content", out var content) ||
+            !content.TryGetProperty("parts", out var parts))
+        {
+            throw new InvalidOperationException("Gemini TTS returned no audio.");
+        }
+
+        foreach (var part in parts.EnumerateArray())
+        {
+            if (!part.TryGetProperty("inlineData", out var inlineData))
+                continue;
+
+            var mimeType = inlineData.TryGetProperty("mimeType", out var mime)
+                ? mime.GetString() ?? string.Empty
+                : string.Empty;
+            var data = inlineData.TryGetProperty("data", out var dataElement)
+                ? dataElement.GetString()
+                : null;
+
+            if (string.IsNullOrWhiteSpace(data))
+                continue;
+
+            var audioBytes = Convert.FromBase64String(data);
+
+            // لو الرد WAV جاهز رجّعه زي ما هو، غير كده PCM خام محتاج ترويسة WAV
+            if (mimeType.Contains("wav", StringComparison.OrdinalIgnoreCase) ||
+                (audioBytes.Length > 4 &&
+                 audioBytes[0] == (byte)'R' && audioBytes[1] == (byte)'I' &&
+                 audioBytes[2] == (byte)'F' && audioBytes[3] == (byte)'F'))
+            {
+                return audioBytes;
+            }
+
+            return WrapPcmAsWav(audioBytes, ParseSampleRate(mimeType));
+        }
+
+        throw new InvalidOperationException("Gemini TTS returned no audio data.");
+    }
+
+    private static int ParseSampleRate(string mimeType)
+    {
+        // مثال: audio/L16;codec=pcm;rate=24000
+        foreach (var segment in mimeType.Split(';'))
+        {
+            var trimmed = segment.Trim();
+            if (trimmed.StartsWith("rate=", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(trimmed["rate=".Length..], out var rate) && rate > 0)
+            {
+                return rate;
+            }
+        }
+
+        return 24000;
+    }
+
+    /// <summary>تغليف PCM (16-bit، قناة واحدة) في WAV قياسي يقدر الموبايل يشغله.</summary>
+    private static byte[] WrapPcmAsWav(byte[] pcm, int sampleRate)
+    {
+        const short channels = 1;
+        const short bitsPerSample = 16;
+        var byteRate = sampleRate * channels * bitsPerSample / 8;
+        var blockAlign = (short)(channels * bitsPerSample / 8);
+
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+        writer.Write(36 + pcm.Length);
+        writer.Write(Encoding.ASCII.GetBytes("WAVE"));
+        writer.Write(Encoding.ASCII.GetBytes("fmt "));
+        writer.Write(16);
+        writer.Write((short)1); // PCM
+        writer.Write(channels);
+        writer.Write(sampleRate);
+        writer.Write(byteRate);
+        writer.Write(blockAlign);
+        writer.Write(bitsPerSample);
+        writer.Write(Encoding.ASCII.GetBytes("data"));
+        writer.Write(pcm.Length);
+        writer.Write(pcm);
+        writer.Flush();
+        return stream.ToArray();
     }
 
     // ───────────────────────── بناء السياق ─────────────────────────

@@ -14,6 +14,10 @@ public interface IUnitOfWork : IDisposable
     IPeriodicReportRepository PeriodicReports { get; }
     IVoiceNoteRepository VoiceNotes { get; }
     IDeviceTokenRepository DeviceTokens { get; }
+    IAgentSettingsRepository AgentSettings { get; }
+    ICollectionPromiseRepository CollectionPromises { get; }
+    ITelegramRepository Telegram { get; }
+    ICollectionReminderRepository CollectionReminders { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(CancellationToken cancellationToken = default);

@@ -278,7 +278,7 @@ public class AssistantFullAccessTests
         var resp = await svc.ProcessAsync(userId, sessionId, "عدّل رقم أحمد سعيد");
 
         Assert.Equal("question", resp.Type);
-        Assert.Contains("الرقم", resp.Message);
+        Assert.Contains("رقم موبايل", resp.Message);
     }
 
     [Fact]

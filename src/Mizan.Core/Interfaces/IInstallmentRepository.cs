@@ -9,6 +9,16 @@ public interface IInstallmentRepository
 
     Task<Installment?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// أقساط عميل المفتوحة (مش مدفوعة ومش ملغية، عملية نشطة) عند صاحب محل،
+    /// الأقدم استحقاقاً الأول — وكيل التحصيل بيذكّر بأقدم قسط مفتوح.
+    /// </summary>
+    Task<IReadOnlyList<Installment>> GetOpenByContactAsync(
+        Guid ownerUserId,
+        Guid contactId,
+        int take = 50,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Installment>> GetPendingByDueRangeAsync(
         DateTime startUtc,
         DateTime endUtcExclusive,

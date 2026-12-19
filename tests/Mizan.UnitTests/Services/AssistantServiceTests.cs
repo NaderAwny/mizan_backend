@@ -90,9 +90,10 @@ public class AssistantServiceTests
     public static (AssistantService Service, MizanDbContext Db, FakeGeminiClient Gemini, FakeReminderScanner Scanner) CreateService(
         INotificationService? notificationService = null,
         IContactService? contactService = null,
-        IVoiceNoteService? voiceNoteService = null)
+        IVoiceNoteService? voiceNoteService = null,
+        MizanDbContext? existingDb = null)
     {
-        var db = CreateDb();
+        var db = existingDb ?? CreateDb();
         var uow = new UnitOfWork(db);
         var periodicOptions = Options.Create(new PeriodicReportsOptions());
         var remOptions = Options.Create(new RemindersOptions());

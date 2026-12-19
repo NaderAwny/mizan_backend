@@ -8,7 +8,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text.Json.Serialization;
+using Mizan.API.HealthChecks;
 using Mizan.API.Middlewares;
+using Mizan.API.Services;
+using Mizan.Application.DTOs.Telegram;
+using Mizan.Infrastructure.Services.Telegram;
 using Mizan.Application.Interfaces;
 using Mizan.Application.Services;
 using Mizan.Core.Interfaces;
@@ -131,7 +135,8 @@ builder.Services.AddScoped<IFileStorageService, Mizan.Infrastructure.Storage.Loc
 #pragma warning restore CS0618
 builder.Services.AddScoped<IReminderScanner, ReminderScanner>();
 builder.Services.AddSingleton<IJwtProvider, JwtProvider>();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddCheck<MigrationsHealthCheck>("migrations");
 
 // Assistant & Gemini Services
 builder.Services.Configure<AssistantOptions>(builder.Configuration.GetSection(AssistantOptions.SectionName));
@@ -147,6 +152,11 @@ if (!string.IsNullOrWhiteSpace(envGeminiModel))
 {
     geminiOptions.Model = envGeminiModel;
 }
+var envGeminiTtsModel = Environment.GetEnvironmentVariable("Gemini__TtsModel");
+if (!string.IsNullOrWhiteSpace(envGeminiTtsModel))
+{
+    geminiOptions.TtsModel = envGeminiTtsModel;
+}
 
 builder.Services.Configure<GeminiOptions>(options =>
 {
@@ -154,11 +164,48 @@ builder.Services.Configure<GeminiOptions>(options =>
     options.Model = geminiOptions.Model;
     options.TimeoutSeconds = geminiOptions.TimeoutSeconds;
     options.MaxRetries = geminiOptions.MaxRetries;
+    options.TtsModel = geminiOptions.TtsModel;
+    options.TtsVoice = geminiOptions.TtsVoice;
 });
 
 builder.Services.AddHttpClient<IGeminiClient, GeminiClient>();
 builder.Services.AddScoped<IAssistantSessionStore, AssistantSessionStore>();
 builder.Services.AddScoped<IAssistantService, AssistantService>();
+
+// RaaS v2: دفتر مصوّر (من غير UnitOfWork فمفيش تسجيل)، صوت سيرفر، فريق وكلاء، تيليجرام
+builder.Services.Configure<SpeechOptions>(builder.Configuration.GetSection(SpeechOptions.SectionName));
+builder.Services.AddScoped<ILedgerScanService, LedgerScanService>();
+builder.Services.AddScoped<IAssistantSpeechService, AssistantSpeechService>();
+builder.Services.AddSingleton<GeminiLiveProxy>();
+builder.Services.AddScoped<ITeamService, TeamService>();
+
+var telegramOptions = builder.Configuration.GetSection(TelegramOptions.SectionName).Get<TelegramOptions>() ?? new TelegramOptions();
+// التوكن وسر الـ webhook من البيئة بس — أي قيمة في appsettings بتتجاهل عمداً
+telegramOptions.BotToken = string.Empty;
+telegramOptions.WebhookSecret = string.Empty;
+var envTelegramToken = Environment.GetEnvironmentVariable("Telegram__BotToken");
+if (!string.IsNullOrWhiteSpace(envTelegramToken))
+{
+    telegramOptions.BotToken = envTelegramToken;
+}
+var envTelegramSecret = Environment.GetEnvironmentVariable("Telegram__WebhookSecret");
+if (!string.IsNullOrWhiteSpace(envTelegramSecret))
+{
+    telegramOptions.WebhookSecret = envTelegramSecret;
+}
+builder.Services.Configure<TelegramOptions>(options =>
+{
+    options.Enabled = telegramOptions.Enabled;
+    options.BotToken = telegramOptions.BotToken;
+    options.WebhookSecret = telegramOptions.WebhookSecret;
+    options.LinkCodeMinutes = telegramOptions.LinkCodeMinutes;
+    // يوزرنيم البوت مش سر — بييجي من appsettings أو Telegram__BotUsername
+    options.BotUsername = telegramOptions.BotUsername;
+    options.CustomerLinkTokenDays = telegramOptions.CustomerLinkTokenDays;
+});
+builder.Services.AddHttpClient<ITelegramSender, TelegramSender>();
+builder.Services.AddScoped<ICustomerReminderService, CustomerReminderService>();
+builder.Services.AddScoped<ITelegramService, TelegramService>();
 
 var emailOptions = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
 if (!builder.Environment.IsEnvironment("Testing"))
@@ -404,15 +451,49 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Ensure database migrations are applied when enabled (H6)
+// Migrations: بره Testing لازم الحالة تكون واضحة — يا تتطبق يا الإقلاع يفشل بصوت عالي.
+// (درس النسخة القديمة: سيرفر شغال بـ schema قديمة وكل الشاشات بتقع في صمت.)
 if (!app.Environment.IsEnvironment("Testing"))
 {
     var runMigrations = app.Configuration.GetValue<bool>("RUN_MIGRATIONS", app.Environment.IsDevelopment());
-    if (runMigrations)
+    using var scope = app.Services.CreateScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<MizanDbContext>();
+
+    try
     {
-        using var scope = app.Services.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<MizanDbContext>();
-        dbContext.Database.Migrate();
+        var pendingMigrations = dbContext.Database.GetPendingMigrations().ToList();
+        if (pendingMigrations.Count == 0)
+        {
+            app.Logger.LogInformation("Database migrations: up to date.");
+        }
+        else if (runMigrations)
+        {
+            app.Logger.LogWarning(
+                "Database migrations: applying {Count} pending migration(s): {Migrations}",
+                pendingMigrations.Count, string.Join(", ", pendingMigrations));
+            dbContext.Database.Migrate();
+            app.Logger.LogInformation("Database migrations: applied successfully.");
+        }
+        else
+        {
+            app.Logger.LogError(
+                "Database migrations: {Count} pending migration(s) NOT applied (RUN_MIGRATIONS is off): {Migrations}",
+                pendingMigrations.Count, string.Join(", ", pendingMigrations));
+            throw new InvalidOperationException(
+                $"FATAL: {pendingMigrations.Count} pending database migration(s) not applied: " +
+                $"{string.Join(", ", pendingMigrations)}. " +
+                "Set RUN_MIGRATIONS=true or apply migrations manually before starting.");
+        }
+    }
+    catch (InvalidOperationException)
+    {
+        throw;
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Database migrations check failed at startup.");
+        throw new InvalidOperationException(
+            "FATAL: could not verify/apply database migrations at startup. See logs for details.", ex);
     }
 }
 
@@ -447,6 +528,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors(app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing") ? "DevelopmentCors" : "ProductionCors");
 app.UseStaticFiles();
+app.UseWebSockets();
 app.UseRateLimiter();
 
 app.UseAuthentication();
